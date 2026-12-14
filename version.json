@@ -1,5 +1,5 @@
 {
-  "version": "1.0.3",
-  "notes": "严格档位校验：每个音质档返回前都验证真实 FLAC 规格，拿不到就抛错让软件如实降级，不再显示假标签。QQ 风控突破口：vkeys q13/q16 不受 q10/q14 的账号风控影响，风控曲目也能拿到真 FLAC。收窄酷我/咪咕/酷狗的无损档声明到真实能力。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.3/xiaoma-music.js"
+  "version": "1.0.4",
+  "notes": "关键修复：FLAC 位深/采样率校验此前读的是被 UTF-8 破坏的 body，导致真实软件里所有无损/24bit 校验失败、全降级 320k（v1.0.3 的严重 bug）。改用 resp.raw 原始字节后恢复正常：QQ/网易/酷狗的真 FLAC 都能识别，标签与实际一致。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.4/xiaoma-music.js"
 }

@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.3
+ * @version 1.0.4
  * @author 小马
  * @homepage https://github.com/lyswhut/lx-music-desktop
  *
@@ -138,6 +138,15 @@ const Buf = {
 };
 
 // ---------------- HTTP ----------------
+/**
+ * options.raw = true 时返回 resp.raw（原始二进制 Buffer），否则返回 body。
+ * 关键：LX 沙箱的 lx.request 回调是 (err, resp, body)：
+ *   resp.raw 是原始 Buffer（二进制正确）；
+ *   body 是 raw.toString() 再做 JSON.parse 的结果 —— 二进制已被 UTF-8 破坏。
+ * 所以凡是要看 FLAC 魔数/STREAMINFO 的地方必须用 raw，绝不能用 body。
+ * 这个坑让 v1.0.3 在真实软件里所有无损校验失败、全降级 320k（测试 harness
+ * 把原始 Buffer 塞进第三个参数，掩盖了问题）—— v1.0.4 修复。
+ */
 const http = (url, options = {}) =>
   new Promise((resolve, reject) => {
     request(
@@ -153,7 +162,13 @@ const http = (url, options = {}) =>
         if (err) return reject(err);
         const code = resp && resp.statusCode;
         if (code >= 400) return reject(new Error('HTTP ' + code));
-        resolve(body);
+        if (options.raw) {
+          // 优先 resp.raw（真实沙箱）；兜底 body（某些宿主在第三个参数给 Buffer）
+          const raw = resp && resp.raw;
+          resolve(raw != null ? raw : body);
+        } else {
+          resolve(body);
+        }
       },
     );
   });
@@ -287,6 +302,7 @@ const getFlacSpec = async (url) => {
     const head = await http(url, {
       headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
       timeout: 8000,
+      raw: true,
     });
     spec = parseFlacSpec(head);
   } catch {}
@@ -447,8 +463,9 @@ const qqMusicUrl = async (musicInfo, quality) => {
     const head = await http(url, {
       headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
       timeout: 8000,
+      raw: true,
     });
-    // 直接用原始形态做魔数判定，不做 String() 转换（会破坏二进制）
+    // 直接用原始字节做魔数判定，不做 String() 转换（会破坏二进制）
     const size = Buf.sizeOf(head);
     if (size < 2048) throw new Error('返回的地址无内容');
     if (typeof head === 'string' && /^\s*(<html|<!DOCTYPE)/i.test(head.slice(0, 200))) {
@@ -633,8 +650,9 @@ const isPlayableAudio = (url) =>
       (err, resp, body) => {
         if (err || !resp) return resolve(false);
 
-        // 候选：优先原始字节，其次宿主给的 body
-        const cands = [resp.responseBody, resp.body, body];
+        // 候选：resp.raw 才是真实沙箱里的原始字节；其它形态作兜底
+        // （body 是 raw.toString() 被 UTF-8 破坏后的，不能用来判二进制魔数）
+        const cands = [resp.raw, resp.responseBody, resp.body, body];
         for (const c of cands) {
           if (!c) continue;
           const size = Buf.sizeOf(c);
@@ -1064,7 +1082,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.3';
+const CURRENT_VERSION = '1.0.4';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
