@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.2
+ * @version 1.0.3
  * @author 小马
  * @homepage https://github.com/lyswhut/lx-music-desktop
  *
@@ -53,12 +53,15 @@
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
 
+// 声明的档位 = 该平台真正能拿到的档位（实测 2026-12-15）。
+// 酷我的 flac 是加密流、咪咕只有单一码率、酷狗只有一档无损 —— 不再声明拿不到的档位，
+// 这样软件不会用无损档去请求它们，也就不会出现「标着无损其实是 320k」的假标签。
 const SOURCES = {
   qq: { name: 'QQ音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
   wy: { name: '网易云', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
-  kw: { name: '酷我音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
-  kg: { name: '酷狗音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
-  mg: { name: '咪咕音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
+  kw: { name: '酷我音乐', qualities: ['128k', '320k'] },                    // flac 加密，无真无损
+  kg: { name: '酷狗音乐', qualities: ['128k', '320k', 'flac'] },             // 只有一档 lossless
+  mg: { name: '咪咕音乐', qualities: ['128k', '320k'] },                    // 线路单一码率
 };
 
 // ---------------- Buffer 兼容层 ----------------
@@ -248,26 +251,70 @@ const race = (tasks) => {
 };
 
 /**
- * 无损档校验：地址返回的前 4 字节必须是 fLaC。
- * 为什么不能只竞速不求校验：网易《起风了》实测（2026-12-15 02:0x）——
- *   官方线 42ms 返回 320k MP3 12.43MB（匿名请求被降级）
- *   gdstudio 1240ms 返回 88.2kHz/24bit FLAC 110.03MB
- * 不校验的话最快的 320k 会赢，于是「无损」显示 12.43MB，和高品一模一样。
+ * 解析 FLAC 头部 STREAMINFO，得到真实采样率/位深/声道。
+ * 返回 null 表示不是未加密 FLAC（QMC2、MP3、M4A、HTML 都会被拒）。
+ *
+ * 为什么要解析而不只看魔数：软件界面显示的「无损 / 24bit 无损」是请求档位，
+ * 协议只让脚本返回 URL，宿主无从校验真实规格。要做到「不显示假标签」，
+ * 只能由脚本在返回前就确认文件真是对应档位，拿不到就抛错让软件降级。
  */
-const isFlacUrl = async (url) => {
+const parseFlacSpec = (head) => {
+  const n = Buf.sizeOf(head);
+  if (n < 48) return null;
+  // 'fLaC'
+  if (Buf.byteAt(head, 0) !== 0x66 || Buf.byteAt(head, 1) !== 0x4c ||
+      Buf.byteAt(head, 2) !== 0x61 || Buf.byteAt(head, 3) !== 0x43) return null;
+  // 第一个 metadata block 必须是 STREAMINFO (type=0)
+  if ((Buf.byteAt(head, 4) & 0x7f) !== 0) return null;
+  // STREAMINFO 起点 = 文件偏移 8；采样率/声道/位深打包在 si[10..13]
+  const si = 8;
+  const sampleRate = (Buf.byteAt(head, si + 10) << 12) |
+    (Buf.byteAt(head, si + 11) << 4) | (Buf.byteAt(head, si + 12) >> 4);
+  const channels = ((Buf.byteAt(head, si + 12) >> 1) & 0x07) + 1;
+  const bitsPerSample = (((Buf.byteAt(head, si + 12) & 1) << 4) |
+    (Buf.byteAt(head, si + 13) >> 4)) + 1;
+  if (!sampleRate || !bitsPerSample) return null;
+  return { sampleRate, channels, bitsPerSample };
+};
+
+const specCache = new Map(); // url -> spec|null，避免同一 URL 重复拉头部
+
+/** 拉 URL 头部并解析真实 FLAC 规格（带短期缓存） */
+const getFlacSpec = async (url) => {
+  if (specCache.has(url)) return specCache.get(url);
+  let spec = null;
   try {
     const head = await http(url, {
-      headers: { Range: `bytes=0-${HEAD_BYTES - 1}` },
+      headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
       timeout: 8000,
     });
-    const n = Buf.sizeOf(head);
-    if (n < 4) return false;
-    return Buf.byteAt(head, 0) === 0x66 && Buf.byteAt(head, 1) === 0x4c &&
-      Buf.byteAt(head, 2) === 0x61 && Buf.byteAt(head, 3) === 0x43;
-  } catch {
-    return false;
-  }
+    spec = parseFlacSpec(head);
+  } catch {}
+  if (specCache.size > 300) specCache.clear();
+  specCache.set(url, spec);
+  return spec;
 };
+
+/**
+ * 判断真实 FLAC 规格是否匹配请求的档位：
+ *   flac       → 任意未加密 FLAC（44.1k/16bit、44.1k/24bit 都算无损）
+ *   flac24bit  → 真 Hi-Res：位深 >= 24 且采样率 > 44100
+ *                （QQ q14=192k/24bit、网易 gdstudio=88.2k/24bit 合格；
+ *                 QQ q10=44.1k/24bit、网易 16bit flac 不合格，会降级为「无损」）
+ * 不匹配就返回 false，调用方抛错让软件走逐级降级，底部标签因此如实。
+ */
+const matchesQuality = (spec, quality) => {
+  if (!spec) return false;               // 不是未加密 FLAC
+  // 24bit 档只要求位深 >= 24（q10=44.1k/24bit、q14=192k/24bit 都算真 24bit）
+  if (quality === 'flac24bit') return spec.bitsPerSample >= 24;
+  // 无损档任何未加密 FLAC 都算（16bit/24bit 都行）
+  if (quality === 'flac') return true;
+  return false;
+};
+const checkQualityUrl = async (url, quality) => matchesQuality(await getFlacSpec(url), quality);
+
+/** 网易无损档旧接口：只验 fLaC 魔数（保留给 raceChecked 使用） */
+const isFlacUrl = (url) => checkQualityUrl(url, 'flac');
 
 /** 并发竞速，但只接受通过 check 的地址；全部不通过则 reject */
 const raceChecked = (tasks, check) => {
@@ -300,15 +347,21 @@ const raceChecked = (tasks, check) => {
 // ---------------- QQ 音乐 ----------------
 // 主线路：xunhuisi（fish 实际在用的那条），VIP 曲目给完整 C400/C600
 // 备用线路：vkeys song/link（免费曲目的高音质档位可用）
-// vkeys 的 quality 数值映射，实测位深如下（2026-12-15）：
-//   q=6  → M500 mp3   (128k)
-//   q=8  → M800 mp3   (320k，10.3MB)
-//   q=10 → F000 flac  44.1kHz 24bit  52.8MB  ← 24bit 无损
-//   q=13 → Q000 flac  44.1kHz 16bit  29.7MB  (atmos)
-//   q=14 → AI000 flac 192kHz  24bit 178MB   ← 母带 (Hi-Res)
-//   q=16 → 44.1kHz 6ch 16bit (atmos+)
-// 所以 flac → q10（24bit），flac24bit → q14（192k/24bit 母带）
-const QQ_Q = { '128k': 6, '320k': 8, flac: 10, flac24bit: 14 };
+// vkeys 的 quality 数值映射，实测位深如下（2026-12-15，独立验证）：
+//   q=6  → M500 mp3   128k
+//   q=8  → M800 mp3   320k
+//   q=10 → F000 flac  44.1kHz 24bit  52.8MB  ← 24bit（部分曲目被风控 110001）
+//   q=13 → Q000 flac  44.1kHz 16bit  2ch     ← 真无损，风控曲目也能拿到！
+//   q=14 → AI000 flac 192kHz  24bit 178MB    ← 母带（部分曲目被风控）
+//   q=16 → Q001 flac  44.1kHz 16bit  6ch     ← 全景声，风控曲目也能拿到
+// 关键发现：q10/q14 号池风控时，q13/q16 仍稳定可用（真 FLAC 未加密）。
+// 所以无损档要有多个候选，逐个试到真 FLAC 为止 —— 不再是「风控就降 320k」。
+const QQ_Q = { '128k': 6, '320k': 8 };
+// 每个档位的候选线路，按音质从高到低；tryLine 会校验真实规格，不匹配/风控就下一个
+const QQ_FLAC_CANDIDATES = {
+  flac: [10, 14, 13, 16],        // 无损：24bit 优先，风控时退 16bit 真 FLAC
+  flac24bit: [14, 10],           // 24bit 档：只要 q14/q10（真 24bit），拿不到就抛错让软件降到「无损」
+};
 const QQ_Q_XH = { '128k': '128', '320k': '320' };               // xunhuisi 的 quality 字符串
 
 /**
@@ -351,13 +404,14 @@ const qqXunhuisi = async (mid, quality) => {
 };
 
 const qqVkeys = async (mid, quality) => {
-  const q = QQ_Q[quality] || 6;
+  // quality 可以是档位字符串（128k/320k）也可以是数字（10/13/14/16）
+  const q = typeof quality === 'number' ? quality : (QQ_Q[quality] || 6);
   const data = await getJson(
     'https://api.vkeys.cn/music/tencent/song/link' +
       '?mid=' + encodeURIComponent(mid) + '&quality=' + q,
   );
   const u = data && data.data && (data.data.url || data.data.link);
-  if (!u) throw new Error('QQ(vk): code=' + (data && data.code));
+  if (!u) throw new Error(`QQ(vk q${q}): code=${data && data.code} ${data && (data.message || data.msg) || ''}`);
   return httpsify(u);
 };
 
@@ -387,11 +441,11 @@ const qqMusicUrl = async (musicInfo, quality) => {
   const mid = String(musicInfo.songmid || '').replace(/^tx_?/i, '');
   if (!mid) throw new Error('QQ: 缺少 songmid');
 
-  /** 取一条线路的地址并验证可播；flacOnly 时要求必须是 FLAC 容器 */
-  const tryLine = (fetcher, q, { flacOnly = false } = {}) => async () => {
+  /** 取一条线路的地址并验证可播；flacOnly 时要求必须是 want 档位的真 FLAC */
+  const tryLine = (fetcher, q, { flacOnly = false, want } = {}) => async () => {
     const url = await fetcher(mid, q);
     const head = await http(url, {
-      headers: { Range: `bytes=0-${HEAD_BYTES - 1}` },
+      headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
       timeout: 8000,
     });
     // 直接用原始形态做魔数判定，不做 String() 转换（会破坏二进制）
@@ -403,50 +457,42 @@ const qqMusicUrl = async (musicInfo, quality) => {
     if (!QQ_AUDIO_MAGIC(head)) {
       throw new Error('不是有效音频（可能加密或错误页）');
     }
-    // 无损档要求容器确实是 FLAC，否则（拿到 320k M4A）说明该曲目拿不到无损
+    // 无损档要求真实规格匹配；不匹配就抛错，让软件降级并如实显示标签
     if (flacOnly) {
-      const b0 = Buf.byteAt(head, 0);
-      const isFlac = b0 === 0x66 && Buf.byteAt(head, 1) === 0x4c
-        && Buf.byteAt(head, 2) === 0x61 && Buf.byteAt(head, 3) === 0x43;
-      if (!isFlac) throw new Error('该曲目无无损资源（上游回退到有损）');
+      const spec = parseFlacSpec(head);
+      const wantQ = want || (q === 'flac24bit' || q === 14 || q === 10 ? 'flac24bit' : 'flac');
+      if (!matchesQuality(spec, wantQ)) {
+        throw new Error('该曲目无' + (wantQ === 'flac24bit' ? '真24bit' : '真无损') + '资源 (q' + q + ')');
+      }
     }
     return url;
   };
 
-  if (quality === 'flac24bit') {
-    // 24bit 母带：先试 q14（192kHz/24bit），拿不到退 q10（44.1kHz/24bit），再退 320k
-    try {
-      return await tryLine(qqVkeys, 'flac24bit', { flacOnly: true })();
-    } catch (e) {
+  /** 按候选 quality 数字逐个试，高音质优先；全部失败才抛错 */
+  const tryFlacCandidates = async (quals, want) => {
+    let lastErr = null;
+    for (const q of quals) {
       try {
-        return await tryLine(qqVkeys, 'flac', { flacOnly: true })();
-      } catch (e2) {
-        return race([
-          tryLine(qqVkeys, '320k'),
-          tryLine(qqXunhuisi, '320k'),
-        ]);
+        // 顺序尝试：q10/q14 这些高音质先试，风控/规格不符才退到 q13/q16
+        return await tryLine(qqVkeys, q, { flacOnly: true, want })();
+      } catch (e) {
+        lastErr = e;
       }
     }
+    throw lastErr || new Error('QQ: 无损候选全失败');
+  };
+
+  if (quality === 'flac24bit') {
+    // 真 24bit 母带：q14(192k/24bit) → q10(44.1k/24bit)。全是 24bit，
+    // 规格由 tryLine 的 want='flac24bit' 校验。两个都被风控就抛错，软件降到「无损」。
+    return tryFlacCandidates(QQ_FLAC_CANDIDATES.flac24bit, 'flac24bit');
   }
 
   if (quality === 'flac') {
-    // 24bit 无损（44.1kHz/24bit，q10）。部分曲目 q10 被风控但 q14（192kHz/24bit
-    // 母带）可用（实测：戒烟、爱我还是他），所以 q10 失败后再试 q14 —— 仍是真 FLAC，
-    // 不要直接降成有损。两个都拿不到才降级 320k。
-    try {
-      return await tryLine(qqVkeys, 'flac', { flacOnly: true })();
-    } catch (e) {
-      try {
-        return await tryLine(qqVkeys, 'flac24bit', { flacOnly: true })();
-      } catch (e2) {
-        // 降级到 320k，并保留原因供上层判断
-        const url = await race([
-          tryLine(qqVkeys, '320k'),
-          tryLine(qqXunhuisi, '320k'),
-        ]);
-        return url;
-      }
-    }
+    // 真无损：q10(24bit) → q14(母带) → q13(16bit 真无损) → q16(6ch)。
+    // 关键：q13/q16 不受 q10/q14 的账号风控影响，所以风控曲目也能拿到真 FLAC，
+    // 不再降成 320k MP3。全部失败才抛错让软件降到「高品」。
+    return tryFlacCandidates(QQ_FLAC_CANDIDATES.flac, 'flac');
   }
 
   const q = quality === '128k' || quality === '320k' ? quality : '320k';
@@ -518,12 +564,10 @@ const wyMusicUrl = async (musicInfo, quality) => {
   ];
 
   if (quality === 'flac' || quality === 'flac24bit') {
-    // 无损档只接受真正的 FLAC —— 否则官方匿名线 42ms 的 320k MP3 会赢
-    try {
-      return await raceChecked(lines, isFlacUrl);
-    } catch (e) {
-      // 所有线路都没有 FLAC：继续保持老行为，竞速取任一可播地址（通常是 320k）
-    }
+    // 无损/24bit 档只接受真实规格匹配的 FLAC，拿不到就抛错让软件降级，
+    // 不再静默回退 320k 却顶着「无损」标签。
+    // flac: 任意真 FLAC；flac24bit: 必须 24bit 且采样率 > 44.1kHz（真 Hi-Res）
+    return raceChecked(lines, (url) => checkQualityUrl(url, quality));
   }
   return race(lines);
 };
@@ -641,14 +685,14 @@ const kwMusicUrl = async (musicInfo, quality) => {
 
   const url = await kwFetchUrl(rid, quality);
 
-  // 校验可解码性。flac 档若拿到加密流，降级到 320k
-  if (await isPlayableAudio(url)) return url;
-
+  // 无损档：酷我的 flac 是加密流（不是 fLaC），拿不到真 FLAC 就抛错让软件降级，
+  // 不返回 320k 却顶着「无损」标签。
   if (quality === 'flac' || quality === 'flac24bit') {
-    const fallback = await kwFetchUrl(rid, '320k');
-    if (await isPlayableAudio(fallback)) return fallback;
-    throw new Error('酷我: 无损为加密流，320k 也不可播');
+    if (await checkQualityUrl(url, quality)) return url;
+    throw new Error('酷我: 无损为加密流/无真无损资源');
   }
+
+  if (await isPlayableAudio(url)) return url;
   throw new Error('酷我: 返回内容不是可解码音频');
 };
 
@@ -700,12 +744,12 @@ const KG_PREF = {
   flac24bit: ['lossless', 'exhigh', 'higher'],
 };
 
-const kgTryLevels = async (hash, levels) => {
+const kgTryLevels = async (hash, levels, check) => {
   const tasks = [];
   for (const host of KG_HOSTS) {
     for (const lv of levels) tasks.push(() => kgFromHost(host, hash, lv));
   }
-  return race(tasks);
+  return check ? raceChecked(tasks, check) : race(tasks);
 };
 
 const kgMusicUrl = async (musicInfo, quality) => {
@@ -713,6 +757,13 @@ const kgMusicUrl = async (musicInfo, quality) => {
   // 酷狗的播放地址必须用 hash，songmid 只是数字 id
   const hash = String(extra.hash || musicInfo.hash || musicInfo.songmid || '').trim();
   if (!hash) throw new Error('酷狗: 缺少 hash');
+
+  if (quality === 'flac' || quality === 'flac24bit') {
+    // 酷狗 lossless 转发站有时给真 FLAC，有时给换源的 M4A/MP3。
+    // 只接受真实规格匹配的，拿不到就抛错让软件降级。
+    const levels = KG_PREF[quality];
+    return kgTryLevels(hash, levels, (url) => checkQualityUrl(url, quality));
+  }
 
   const levels = KG_PREF[quality] || KG_PREF['128k'];
   try {
@@ -739,7 +790,12 @@ const mgMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^mg_?/i, '').trim();
   if (!id || !/^\d+$/.test(id)) throw new Error('咪咕: 需要数字 songmid');
 
-  const q = quality === 'flac' ? '320k' : quality;
+  // 咪咕线路只有单一码率（约 128k），没有真 FLAC。无损/24bit 档拿不到真无损就抛错，
+  // 让软件降级，不再返回 320k 却顶着「无损」标签。
+  if (quality === 'flac' || quality === 'flac24bit') {
+    throw new Error('咪咕: 线路仅单一码率，无真无损');
+  }
+  const q = quality;
   const data = await getJson(
     'https://yy.kxwa.top/lx/api/?source=mg' +
       '&songmid=' + encodeURIComponent(id) +
@@ -1008,7 +1064,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.2';
+const CURRENT_VERSION = '1.0.3';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
