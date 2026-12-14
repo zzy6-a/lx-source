@@ -1,5 +1,5 @@
 {
   "version": "1.0.1",
   "notes": "QQ 无损改进：q10 被落月风控时自动回退 q14（192kHz/24bit 母带，仍是真 FLAC），不再直接降成 320k。注意软件界面显示的是请求音质，若两档都拿不到仍会静默回退 320k。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/xiaoma-music.js"
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.1/xiaoma-music.js"
 }
