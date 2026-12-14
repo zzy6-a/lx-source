@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.0
+ * @version 1.0.1
  * @author 小马
  * @homepage https://github.com/lyswhut/lx-music-desktop
  *
@@ -43,7 +43,10 @@
  *   咪咕   809-1580 ms  4.5-4.7 MB    ✅
  *
  * ── 已知限制 ────────────────────────────────
- *   QQ flac 对 VIP 曲目拿不到（权限边界），自动降级 320k。
+ *   QQ 部分曲目在 vkeys 上被「账号风控」(code 110001)，q10/q14 都拿不到，
+ *   只能回退 320k。1.0.1 起：flac 请求 q10 失败时会再试 q14（Hi-Res 母带），
+ *   仍是真 FLAC；两个都拿不到才降级 320k。注意 LX 协议只回 URL，
+ *   软件无从得知真实码率，界面仍会显示请求的音质（「无损」）。
  *   咪咕线路只提供单一码率，选 320k/flac 返回的仍是 128k 文件，
  *   但保证可播 —— 不给一个「标着无损其实是空的」地址。
  */
@@ -262,13 +265,12 @@ const QQ_Q_XH = { '128k': '128', '320k': '320' };               // xunhuisi 的 
  * QQ 的两条线路能力不同，实测分工（2026-12-14）：
  *
  *   vkeys    免费曲目 → 128k(4.1MB) / 320k(10.3MB) / flac(52.8MB 真 FLAC)
- *            VIP 曲目  → code=110001 无地址
+ *            部分曲目 → code=110001「cookie异常：账号被风控无法获取」(实测 2026-12-15)
  *   xunhuisi 免费曲目 → 可用
  *            VIP 曲目  → 128k(2.3MB) / 320k(4.7MB) 可用
  *            flac 档    → 返回 QMC2 加密文件（.flac 后缀但内容是加密的，播不了）
  *
- * 所以 flac 只能走 vkeys，且只对免费曲目有效；
- * VIP 曲目的 flac 请求会落到「无地址」，由调用方降级到 320k。
+ * 所以 flac 只能走 vkeys；q10 失败时先试 q14（母带），再不行由调用方降级到 320k。
  */
 
 const qqXunhuisi = async (mid, quality) => {
@@ -378,16 +380,22 @@ const qqMusicUrl = async (musicInfo, quality) => {
   }
 
   if (quality === 'flac') {
-    // 24bit 无损（44.1kHz/24bit）。只有 vkeys 给真 FLAC；VIP 曲目会失败 → 降级 320k
+    // 24bit 无损（44.1kHz/24bit，q10）。部分曲目 q10 被风控但 q14（192kHz/24bit
+    // 母带）可用（实测：戒烟、爱我还是他），所以 q10 失败后再试 q14 —— 仍是真 FLAC，
+    // 不要直接降成有损。两个都拿不到才降级 320k。
     try {
       return await tryLine(qqVkeys, 'flac', { flacOnly: true })();
     } catch (e) {
-      // 降级到 320k，并保留原因供上层判断
-      const url = await race([
-        tryLine(qqVkeys, '320k'),
-        tryLine(qqXunhuisi, '320k'),
-      ]);
-      return url;
+      try {
+        return await tryLine(qqVkeys, 'flac24bit', { flacOnly: true })();
+      } catch (e2) {
+        // 降级到 320k，并保留原因供上层判断
+        const url = await race([
+          tryLine(qqVkeys, '320k'),
+          tryLine(qqXunhuisi, '320k'),
+        ]);
+        return url;
+      }
     }
   }
 
@@ -933,7 +941,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.0';
+const CURRENT_VERSION = '1.0.1';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
