@@ -1074,7 +1074,9 @@ send(EVENT_NAMES.inited, { openDevTools: false, sources });
  * ⚠️ 不要用网页地址（如 github.com/xxx/blob/main/version.json），
  *    那返回的是 HTML 页面，脚本解析不了，会静默跳过更新。
  */
-const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/version.json';
+// 用 @main 保持可持续更新；加查询参数绕开 jsDelivr 对 version.json 的旧缓存。
+// version.json 里的 url 指向固定 tag，确保拉到的是对应版本的脚本而不是缓存旧版。
+const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/version.json?t=' + Math.floor(Date.now() / 86400000);
 
 /**
  * 当前脚本版本。发布新版本时：
