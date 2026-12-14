@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.1
+ * @version 1.0.2
  * @author 小马
  * @homepage https://github.com/lyswhut/lx-music-desktop
  *
@@ -247,6 +247,56 @@ const race = (tasks) => {
   });
 };
 
+/**
+ * 无损档校验：地址返回的前 4 字节必须是 fLaC。
+ * 为什么不能只竞速不求校验：网易《起风了》实测（2026-12-15 02:0x）——
+ *   官方线 42ms 返回 320k MP3 12.43MB（匿名请求被降级）
+ *   gdstudio 1240ms 返回 88.2kHz/24bit FLAC 110.03MB
+ * 不校验的话最快的 320k 会赢，于是「无损」显示 12.43MB，和高品一模一样。
+ */
+const isFlacUrl = async (url) => {
+  try {
+    const head = await http(url, {
+      headers: { Range: `bytes=0-${HEAD_BYTES - 1}` },
+      timeout: 8000,
+    });
+    const n = Buf.sizeOf(head);
+    if (n < 4) return false;
+    return Buf.byteAt(head, 0) === 0x66 && Buf.byteAt(head, 1) === 0x4c &&
+      Buf.byteAt(head, 2) === 0x61 && Buf.byteAt(head, 3) === 0x43;
+  } catch {
+    return false;
+  }
+};
+
+/** 并发竞速，但只接受通过 check 的地址；全部不通过则 reject */
+const raceChecked = (tasks, check) => {
+  if (!tasks.length) return Promise.reject(new Error('无可用的线路'));
+  return new Promise((resolve, reject) => {
+    let pending = tasks.length;
+    let lastErr = null;
+    let settled = false;
+    for (const task of tasks) {
+      Promise.resolve()
+        .then(task)
+        .then(async (url) => {
+          if (!url || !/^https?:\/\//.test(url)) throw new Error('返回空地址');
+          if (!(await check(url))) throw new Error('未通过无损校验');
+          if (settled) return;
+          settled = true;
+          resolve(url);
+        })
+        .catch((err) => {
+          lastErr = err;
+          if (--pending === 0 && !settled) {
+            settled = true;
+            reject(lastErr || new Error('全部线路失败'));
+          }
+        });
+    }
+  });
+};
+
 // ---------------- QQ 音乐 ----------------
 // 主线路：xunhuisi（fish 实际在用的那条），VIP 曲目给完整 C400/C600
 // 备用线路：vkeys song/link（免费曲目的高音质档位可用）
@@ -421,7 +471,8 @@ const qqMusicUrl = async (musicInfo, quality) => {
 const WY_HAITANG_HOSTS = ['music.haitangw.cc', 'musicapi.haitangw.net'];
 
 const wyHaitangHost = async (host, id, quality) => {
-  const lvl = { '128k': 'standard', '320k': 'higher', flac: 'exhigh', flac24bit: 'lossless' }[quality] || 'standard';
+  // flac 也要请求 lossless（以前误写成 exhigh，等于主动放弃无损）
+  const lvl = { '128k': 'standard', '320k': 'higher', flac: 'lossless', flac24bit: 'lossless' }[quality] || 'standard';
   const data = await getJson(
     `https://${host}/music/wy_song_kw.php` +
       '?type=json&id=' + encodeURIComponent(id) + '&level=' + lvl,
@@ -459,11 +510,22 @@ const wyOfficial = async (id, quality) => {
 const wyMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^wy_?/i, '');
   if (!id) throw new Error('网易: 缺少 songmid');
-  return race([
+
+  const lines = [
     () => wyGdstudio(id, quality),
     ...WY_HAITANG_HOSTS.map((h) => () => wyHaitangHost(h, id, quality)),
     () => wyOfficial(id, quality),
-  ]);
+  ];
+
+  if (quality === 'flac' || quality === 'flac24bit') {
+    // 无损档只接受真正的 FLAC —— 否则官方匿名线 42ms 的 320k MP3 会赢
+    try {
+      return await raceChecked(lines, isFlacUrl);
+    } catch (e) {
+      // 所有线路都没有 FLAC：继续保持老行为，竞速取任一可播地址（通常是 320k）
+    }
+  }
+  return race(lines);
 };
 
 // gdstudio 的网易线路：1192-1550ms，flac / flac24bit 都走 br=999（无损）
@@ -482,7 +544,9 @@ const wyGdstudio = async (id, quality) => {
 
 // ---------------- 酷我 ----------------
 // nmobi + car_ar 客户端签名，三个参数一个都不能少，否则返回 11 秒片段
-const KW_BR = { '128k': '128kmp3', '320k': '320kmp3', flac: 'flac' };
+// flac24bit 必须映射到 flac：之前漏了这个键，24bit 请求掉进了默认的 128kmp3，
+// 于是检测页「24bit 无损 2.75MB」比「无损 8.99MB」还小 —— 纯属映射 bug。
+const KW_BR = { '128k': '128kmp3', '320k': '320kmp3', flac: 'flac', flac24bit: 'flac' };
 const KW_SOURCE = 'kwplayercar_ar_6.0.1.0_apk_keluze.apk';
 const KW_USER = '7e09dbb97053f47e';
 
@@ -606,6 +670,7 @@ const KG_LEVELS = {
   '128k': ['standard', 'higher'],
   '320k': ['higher', 'exhigh'],
   flac: ['lossless', 'exhigh'],
+  flac24bit: ['lossless', 'exhigh'],
 };
 const KG_HOSTS = ['musicapi.haitangw.net', 'music.haitangw.cc'];
 
@@ -631,6 +696,8 @@ const KG_PREF = {
   '128k': ['standard', 'higher'],
   '320k': ['higher', 'exhigh', 'lossless'],
   flac: ['lossless', 'exhigh', 'higher'],
+  // 之前漏了 flac24bit，掉进 KG_PREF['128k'] → 24bit 拿到的比无损还小（1.37MB）
+  flac24bit: ['lossless', 'exhigh', 'higher'],
 };
 
 const kgTryLevels = async (hash, levels) => {
@@ -941,7 +1008,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.1';
+const CURRENT_VERSION = '1.0.2';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
-  "notes": "QQ 无损改进：q10 被落月风控时自动回退 q14（192kHz/24bit 母带，仍是真 FLAC），不再直接降成 320k。注意软件界面显示的是请求音质，若两档都拿不到仍会静默回退 320k。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.1/xiaoma-music.js"
+  "version": "1.0.2",
+  "notes": "无损修复：① 网易无损档只接受真 FLAC（此前官方线 42ms 的 320k MP3 会抢赢 110MB/24bit FLAC，导致『无损』与高品同为 12.43MB）；② 酷我/酷狗的 24bit 请求不再掉到 128k/标准档，与无损同一档；③ 网易 haitang 无损线路改请求 lossless（此前误用 exhigh）。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.2/xiaoma-music.js"
 }
