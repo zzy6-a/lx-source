@@ -1,9 +1,9 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.4
+ * @version 1.0.5
  * @author 小马
- * @homepage https://github.com/lyswhut/lx-music-desktop
+ * @homepage https://github.com/zzy6-a/lx-source
  *
  * ── 实时更新 ─────────────────────────────────
  *
@@ -33,7 +33,7 @@
  *    这种情况会先调该平台的搜索接口反查 ID，再走正常解析。
  *    （v3.0.0 之前直接报「缺少 songmid」，所以检测页 QQ/网易全红。）
  *
- * 5. 无远端配置、无更新检查、无自毁逻辑、全文可审计
+ * 5. 无远端配置、无自毁逻辑、全文可审计；更新只查本仓库 version.json，替换需用户手动确认
  *
  * ── 实测（2026-12-15）─────────────────────────
  *   QQ     190-4161 ms  2.3-52.8 MB   ✅ 含 VIP 与真无损 FLAC
@@ -1084,7 +1084,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.4';
+const CURRENT_VERSION = '1.0.5';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
