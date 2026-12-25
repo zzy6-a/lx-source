@@ -76,8 +76,8 @@ LX 协议限制：脚本无权替换自己，必须由你点那一下。
 
 1. 改 `xiaoma-music.js` 里的 `@version` 和 `CURRENT_VERSION`
 2. 提交推送，并打 tag（如 `git tag v1.0.1 && git push origin v1.0.1`）
-3. 改 `version.json`：`version`、`notes`，并把 `url` 指向**该 tag**的 CDN 地址
-   （`@v1.0.1` 而不是 `@main`，避免 jsDelivr 分支缓存返回旧脚本）
+3. 改 `version.json`：`version`、`notes`，并把 `url` 指向**该 tag 或脚本提交的 commit**的 CDN 地址
+   （`@v1.0.1` / `@<commit-sha>`，不要用 `@main`，避免 jsDelivr 分支缓存返回旧脚本）
 
 用户端下次启动就会收到更新提示。
 

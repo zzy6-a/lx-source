@@ -1,5 +1,5 @@
 {
-  "version": "1.0.4",
-  "notes": "关键修复：FLAC 位深/采样率校验此前读的是被 UTF-8 破坏的 body，导致真实软件里所有无损/24bit 校验失败、全降级 320k（v1.0.3 的严重 bug）。改用 resp.raw 原始字节后恢复正常：QQ/网易/酷狗的真 FLAC 都能识别，标签与实际一致。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.4/xiaoma-music.js"
+  "version": "1.0.5",
+  "notes": "小修：脚本头 @homepage 改指本仓库（之前指向 LX Music 官方仓库），并修正注释里「无更新检查」的错误说法——更新只查本仓库 version.json，替换需你手动确认。播放逻辑无变化。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@de70457e9e6cdf31ca00f49ae9c56e700c7575f4/xiaoma-music.js"
 }
