@@ -1,0 +1,38 @@
+name: 播放问题 / 线路失效
+description: 某平台播放失败、检测全红、音质不对
+title: "[播放] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options: [QQ音乐, 网易云, 酷我, 酷狗, 咪咕, 全部平台]
+    validations:
+      required: true
+  - type: input
+    id: song
+    attributes:
+      label: 歌名 + 歌手（能复现的那首）
+      placeholder: 例如：晴天 - 周杰伦
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: 脚本版本 + 软件（LX Music / Sollin 及版本）
+      placeholder: 例如：脚本 v1.0.4，LX Music 桌面版 x.x.x
+    validations:
+      required: true
+  - type: dropdown
+    id: quality
+    attributes:
+      label: 请求的音质档位
+      options: [标准 128k, 高品质 320k, 无损, 24bit 无损]
+  - type: textarea
+    id: detail
+    attributes:
+      label: 现象 / 报错
+      description: 检测页显示的实际大小、报错原文或截图都可以贴这里
+    validations:
+      required: true

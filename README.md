@@ -1,6 +1,17 @@
 # 小马music 音源
 
-LX Music / Sollin 的自定义音源脚本，支持 QQ音乐 / 网易云 / 酷我 / 酷狗 / 咪咕 五平台。
+[![版本](https://img.shields.io/github/v/tag/zzy6-a/lx-source?style=flat-square&label=version&color=2e7d32)](https://github.com/zzy6-a/lx-source/tags)
+[![Stars](https://img.shields.io/github/stars/zzy6-a/lx-source?style=flat-square&color=2e7d32)](https://github.com/zzy6-a/lx-source/stargazers)
+[![最近更新](https://img.shields.io/github/last-commit/zzy6-a/lx-source?style=flat-square&label=updated&color=2e7d32)](https://github.com/zzy6-a/lx-source/commits/main)
+
+LX Music / Sollin 的自定义音源脚本，支持 **QQ音乐 / 网易云 / 酷我 / 酷狗 / 咪咕** 五平台，四档音质（含 24bit 母带）。
+
+和同类脚本的区别：
+
+- **多线路并发竞速**，不串行空等死链路，谁先给可用地址就用谁
+- **只返回完整曲目**：校验真实文件大小与容器魔数，30 秒试听片段会被拦下换线路
+- **拿不到的档位自动降级**，不给播放不了的地址，检测页能看到实际大小
+- **全文可读**：无混淆、无远端配置、无自毁逻辑，更新走本仓库的 `version.json`
 
 ## 导入
 
@@ -43,7 +54,25 @@ QQ 的 24bit 档一首歌动辄 100MB+，网易 24bit/88.2kHz 约 110MB，几十
 
 LX 协议限制：脚本无权替换自己，必须由你点那一下。
 
-## 发布新版本的流程
+## 常见问题
+
+**导入后检测页全红 / 播放失败？**
+先确认用的是上面的 URL 导入（本地导入的旧副本不会自动更新），再看软件里的脚本版本是不是最新版。还不行就开 [Issue](https://github.com/zzy6-a/lx-source/issues/new/choose)，写清平台、歌名歌手、软件版本和报错截图，方便定位是哪条线路挂了。
+
+**显示「无损」但听起来不像 / 文件很小？**
+见下面「音质」一节：标签是请求档位，不是实测结果。看检测页的实际文件大小判断，几十 MB 的「24bit」多半是降级了。
+
+**某个平台突然全挂了？**
+多半是上游接口或号池被风控，不一定是脚本坏了。开 Issue 报一下平台和时间，我确认后会发新版，URL 导入的用户会收到一键更新提示。
+
+好用的话点个 ⭐ Star，是我继续维护下去的动力。
+
+## 反馈
+
+- 播放问题 / 线路失效：[开 Issue](https://github.com/zzy6-a/lx-source/issues/new/choose)
+- 更新记录：[Tags](https://github.com/zzy6-a/lx-source/tags) · [Commits](https://github.com/zzy6-a/lx-source/commits/main)
+
+## 发布新版本的流程（维护者）
 
 1. 改 `xiaoma-music.js` 里的 `@version` 和 `CURRENT_VERSION`
 2. 提交推送，并打 tag（如 `git tag v1.0.1 && git push origin v1.0.1`）
