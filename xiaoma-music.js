@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.7
+ * @version 1.0.8
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -40,8 +40,9 @@
  *   QQ     music.xn--q35am7h.site（fish 同源）：MQ/HQ/SQ(44.1k 16bit FLAC)
  *   酷狗   yy.zddyr.top / yy.kxwa.top，按档位返回 128k/320k/真 FLAC
  *   酷我   nmobi 签名接口（br=2000kflac 才是真 FLAC）+ yy.zddyr.top（备）
- *   咪咕   128k 走星海/kxwa；320k、FLAC 按 fish 的做法换源到酷我
- *          （酷我 2000kflac 拿真 FLAC，花粥那首是 48kHz/24bit 42.27MB）
+ *   咪咕   128k 星海/kxwa；320k/flac/flac24bit 用 CDN 路径改写
+ *          （/标清高清/MP3_128_16_Stero → /歌曲下载/flac_24bit，48kHz/24bit 真 FLAC），
+ *          改写失败再换源到酷我
  *
  * ── 已知限制 ────────────────────────────────
  *   QQ 部分曲目在 vkeys 上被「账号风控」(code 110001)，q10/q14 都拿不到，
@@ -62,7 +63,7 @@ const SOURCES = {
   wy: { name: '网易云', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
   kw: { name: '酷我音乐', qualities: ['128k', '320k', 'flac'] },            // flac 走 br=2000kflac，真 fLaC
   kg: { name: '酷狗音乐', qualities: ['128k', '320k', 'flac'] },             // 只有一档 lossless
-  mg: { name: '咪咕音乐', qualities: ['128k', '320k', 'flac'] },             // 320k/flac 换源到酷我
+  mg: { name: '咪咕音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] }, // CDN 路径改写拿真 24bit
 };
 
 // ---------------- Buffer 兼容层 ----------------
@@ -870,44 +871,87 @@ const mgKxwa = async (id, quality, musicInfo) => {
   return httpsify(data.url);
 };
 
+// 咪咕 CDN 的 URL 路径可以「改写」成更高档（星澜 StellarWave 的做法，实测可用）：
+//   .../标清高清/MP3_128_16_Stero/<id>.mp3
+//   → .../标清高清/MP3_320_16_Stero/<id>.mp3
+//   → .../歌曲下载/flac/<id>.flac
+//   → .../歌曲下载/flac_24bit/<id>.flac
+// 同一 CDN 按同文件 id 直接出文件，不需要重新签名，但必须去掉 query 并把整段
+// 中文路径 encodeURI（带着原 query 改路径会 404）。实测（2026-12-30）：
+//   光年之外无名无姓的人(花粥) flac_24bit = FLAC 48000Hz 24bit 42.33MB
+//   稻香(Remix摇滚版)         flac_24bit = FLAC 48000Hz 24bit 32.15MB
+//   光年之外(G.E.M.)          flac_24bit = 404（咪咕本身没有 24bit，如实降级）
+const MG_REWRITE = {
+  '320k': ['标清高清/MP3_320_16_Stero', '.mp3'],
+  flac: ['歌曲下载/flac', '.flac'],
+  flac24bit: ['歌曲下载/flac_24bit', '.flac'],
+};
+
+const rewriteMiguUrl = (rawUrl, quality) => {
+  const t = MG_REWRITE[quality];
+  if (!t || !rawUrl) return rawUrl;
+  const s = String(rawUrl);
+  const qIdx = s.indexOf('?');
+  let path = qIdx >= 0 ? s.slice(0, qIdx) : s;
+  try { path = decodeURIComponent(path); } catch {}
+  const m = path.match(/^(.*)\/([^/]+)\/([^/]+)\/([^/.]+)\.[A-Za-z0-9]+$/);
+  if (!m) return rawUrl;
+  return encodeURI(m[1] + '/' + t[0] + '/' + m[4] + t[1]);
+};
+
 const mgMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^mg_?/i, '').trim();
   if (!id || !/^\d+$/.test(id)) throw new Error('咪咕: 需要数字 songmid');
 
-  // 咪咕官方线路只有单一码率（约 3.4MB MP3/首）。320k 与无损档按 fish 同一套做法
-  // 「换源」：用歌名+歌手去酷我搜索，拿酷我的 320k MP3 / F000 真 FLAC
-  // （实测《光年之外无名无姓的人》酷我 2000kflac 是 48kHz/24bit 42.27MB）。
-  // 无损档仍然按真实 fLaC 规格校验，拿不到就抛错让软件降级。
-  // 换源到酷我：拿酷我 rid → nmobi（2000kflac 才是真 FLAC / 320kmp3）
+  // 基础线路：咪咕单码率 128k（星海主后端 + kxwa 备线）
+  const baseLines = [() => mgZddyr(id, '128k'), () => mgKxwa(id, '128k', musicInfo)];
+
+  // 酷我换源（fish 的做法）：歌名+歌手 → 酷我搜索 → 酷我 320k / F000 FLAC
   const viaKuwo = async (q) => {
     if (!musicInfo.name) throw new Error('咪咕: 缺少歌名，无法换源');
     const found = await searchKW({ name: musicInfo.name, singer: musicInfo.singer });
     return kwFetchUrl(found.songmid, q);
   };
 
+  // 咪咕 CDN 路径改写：拿 128k 原链 → 改目录/后缀 → 交给校验
+  const viaRewrite = async (q) => {
+    const base = await raceChecked(baseLines, isPlayableAudio);
+    const u = rewriteMiguUrl(base, q);
+    if (!u || u === base) throw new Error('咪咕: 无法改写 CDN 路径');
+    return u;
+  };
+
+  if (quality === '128k') {
+    return raceChecked(baseLines, isPlayableAudio);
+  }
+
   if (quality === 'flac' || quality === 'flac24bit') {
+    // 先改写咪咕 CDN 路径（不跨平台、按真实规格校验）；改写失败再用酷我换源兜底。
+    // 串行先行：竞速会让酷我换源抢先，拿到的虽是 24bit，但不是咪咕自己的文件。
+    try {
+      const u = await viaRewrite(quality);
+      if (await checkQualityUrl(u, quality)) return u;
+    } catch {}
     return raceChecked(
       [() => viaKuwo('flac')],
-      (url) => checkQualityUrl(url, 'flac'),
+      (url) => checkQualityUrl(url, quality),
     );
   }
 
   if (quality === '320k') {
-    // 优先换源到酷我 320k（实测 8.25MB），换源失败再退回咪咕单码率
     try {
-      const url = await viaKuwo('320k');
-      if (await isPlayableAudio(url)) return url;
+      const u = await viaRewrite('320k');
+      if (await isPlayableAudio(u)) return u;
     } catch {}
-    return raceChecked(
-      [() => mgZddyr(id, '320k'), () => mgKxwa(id, '320k', musicInfo)],
-      isPlayableAudio,
-    );
+    try {
+      const u = await viaKuwo('320k');
+      if (await isPlayableAudio(u)) return u;
+    } catch {}
+    // 改写与换源都失败时退回咪咕单码率，保证能播
+    return raceChecked(baseLines, isPlayableAudio);
   }
 
-  return raceChecked(
-    [() => mgZddyr(id, '128k'), () => mgKxwa(id, '128k', musicInfo)],
-    isPlayableAudio,
-  );
+  return raceChecked(baseLines, isPlayableAudio);
 };
 
 // ---------------- 按歌名搜索（反查 ID）----------------
@@ -1184,7 +1228,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.7';
+const CURRENT_VERSION = '1.0.8';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

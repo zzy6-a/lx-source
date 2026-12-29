@@ -1,5 +1,5 @@
 {
-  "version": "1.0.7",
-  "notes": "按 fish 1.10.8 的方法补两处：酷我无损改用 br=2000kflac（之前 br=flac 是加密 mgg，所以一直以为酷我没有真无损），实测 44.1kHz/16bit 真 fLaC；咪咕 320k 与无损「换源」到酷我（歌名+歌手 → 酷我搜索 → 320k MP3 / F000 FLAC，花粥那首拿到 48kHz/24bit 42.27MB 真 FLAC）。保留位深校验，不把 16bit 冒充 24bit。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.7/xiaoma-music.js"
+  "version": "1.0.8",
+  "notes": "咪咕 24bit 无损来了：不用跨平台换源，直接改写咪咕 CDN 路径（/标清高清/MP3_128_16_Stero → /歌曲下载/flac_24bit，去掉 query、中文路径 encodeURI）即可拿到 48kHz/24bit 真 FLAC（花粥那首 42.33MB、稻香 Remix 32.15MB）。同时 320k 改走 MP3_320 路径、无损走 flac 路径；咪咕声明扩到四档，仍按位深校验，曲目没有 24bit 时如实降级。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.8/xiaoma-music.js"
 }

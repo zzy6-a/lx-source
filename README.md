@@ -37,7 +37,7 @@ https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/xiaoma-music.js
 | 网易云 | ✅ | ✅ | ✅（曲目有 24bit 无损时即 24bit/44.1kHz） | ✅ hires（48kHz/24bit） |
 | 酷我 | ✅ | ✅ | ✅ 44.1kHz/16bit（br=2000kflac 才是真 fLaC） | — |
 | 酷狗 | ✅ | ✅ | ✅ 44.1kHz/16bit（曲目有 SQ 文件时） | — |
-| 咪咕 | ✅ 3.30MB（咪咕单码率） | ✅ 8.25MB（换源到酷我 320k MP3） | ✅ 换源到酷我 F000 FLAC（曲目有 24bit 时即 48kHz/24bit，42.27MB） | — |
+| 咪咕 | ✅ 3.30MB（咪咕单码率） | ✅ 8.25MB（咪咕 CDN 路径改写 MP3_320，失败再换源酷我） | ✅ 咪咕 CDN 路径改写 `歌曲下载/flac`（48kHz/16bit，22.53MB） | ✅ 咪咕 CDN 路径改写 `歌曲下载/flac_24bit`（48kHz/24bit，42.33MB；曲目没有时如实失败降级） |
 
 脚本返回前会拉前 16KB 校验真实容器：`无损` 档必须解析出未加密的 fLaC 且
 STREAMINFO 合法，`24bit 无损` 档还要求位深 ≥ 24，不满足就不给地址、由软件按档位
@@ -95,9 +95,11 @@ LX 协议限制：脚本无权替换自己，必须由你点那一下。
   SQFileHash/HQFileHash；没有 SQ 文件的曲目会如实抛错并降级
 - 酷狗/酷我/咪咕的解析走第三方转发站（`yy.zddyr.top` 星海主后端、`yy.kxwa.top` 备线），
   上游限流时会返回 `code=429`，脚本已做多线并发兜底
-- 咪咕官方线路只有单一码率（约 3.3-3.4MB MP3/首）：128k 仍走咪咕；
-  320k 与无损按 fish 1.10.8 的「换源」做法，用歌名+歌手去酷我搜索后走酷我
-  320kmp3 / 2000kflac；换源失败时 320k 回退到咪咕单码率
+- 咪咕官方 `listen-url` 只给 128k 单码率链接，但咪咕 CDN 的 URL 路径可以改写：
+  `/标清高清/MP3_128_16_Stero/<id>.mp3` → `/歌曲下载/flac_24bit/<id>.flac`，
+  同一文件 id 直接出 48kHz/24bit 真 FLAC（星澜 StellarWave 的做法，实测可用）。
+  改写要**去掉原 query** 并把中文路径 `encodeURI`，带着原 query 改路径会 404；
+  改写失败再用 fish 的「换源到酷我」兜底：歌名+歌手 → 酷我搜索 → 2000kflac
 - `flac24bit` 档只在脚本声明了它的平台（QQ / 网易云）被请求时才会走；酷我/酷狗的
   24bit 请求不会被检测页测到，因为它们只声明到 flac
 
