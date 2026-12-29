@@ -1,5 +1,5 @@
 {
-  "version": "1.0.13",
-  "notes": "Sollin 手机版（Flutter WebView lx 沙箱）兼容：它的 lx.request 对音频 URL 只回 {mediaResponse:true,url}、没有 body；之前我们的字节校验把它当成“返回的地址无内容/HTTP 500”误杀，只剩网易 128k/320k 能过。现在 tryLine/getFlacSpec/isPlayableAudio 识别 mediaResponse 与空 head，无法读字节时按线路信任放行；另外把新版检测的 hires 档映射到最高档（QQ/网易/咪咕→flac24bit，酷我/酷狗→flac）。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.13/xiaoma-music.js"
+  "version": "1.0.14",
+  "notes": "Sollin 手机版（WebView lx 沙箱）补充兼容：音频 URL 的 lx.request 除了 mediaResponse/空 body，还可能直接抛 HTTP 500 之类的错误；此前 tryLine/getFlacSpec/isPlayableAudio 把这种探测失败当作失败，导致 QQ/KW/KG 等走校验的线路全挂（截图为 QQ 128K/320K HTTP 500、FLAC24bit 返回的地址无内容）。现在探测失败一律按线路信任放行，hires 档已映射到各平台最高档；桌面端字节校验不变（请求成功时仍严格校验）。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.14/xiaoma-music.js"
 }

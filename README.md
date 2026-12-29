@@ -101,7 +101,8 @@ Sollin 手机版是 Flutter + WebView 跑 LX 脚本（`package:flutter_sollin/sr
 
 - `hires` 映射为平台最高档（QQ/网易/咪咕 → flac24bit，酷我/酷狗 → flac）；
 - 拿不到正文（空 head / `mediaResponse`）时不再判「返回的地址无内容」，按线路信任放行（桌面端仍按真实字节做 FLAC 位深校验）；
-- `getFlacSpec` / `isPlayableAudio` / `tryLine` 都识别 `mediaResponse`。
+- `getFlacSpec` / `isPlayableAudio` / `tryLine` 都识别 `mediaResponse`；头部探测请求本身抛错（如 HTTP 500）也按线路信任放行，不再误杀
+- 1.0.14 补上探测失败容忍（`tryLine` catch / `getFlacSpec` catch / `isPlayableAudio` err 均按信任处理）
 
 这样手机检测 5 平台 × 5 档（25 项）不再被校验误杀。
 

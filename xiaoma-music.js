@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.13
+ * @version 1.0.14
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -349,7 +349,10 @@ const getFlacSpec = async (url) => {
     } else {
       spec = parseFlacSpec(head);
     }
-  } catch {}
+  } catch {
+    // 头部探测请求失败（Sollin 手机版对音频 URL 可能直接抛错/500）→ 无法校验，按线路信任
+    spec = TRUSTED_SPEC;
+  }
   if (specCache.size > 300) specCache.clear();
   specCache.set(url, spec);
   return spec;
@@ -511,11 +514,17 @@ const qqMusicUrl = async (musicInfo, quality) => {
   /** 取一条线路的地址并验证可播；flacOnly 时要求必须是 want 档位的真 FLAC */
   const tryLine = (fetcher, q, { flacOnly = false, want } = {}) => async () => {
     const url = await fetcher(mid, q);
-    const head = await http(url, {
-      headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
-      timeout: 8000,
-      raw: true,
-    });
+    let head;
+    try {
+      head = await http(url, {
+        headers: { Range: `bytes=0-${HEAD_BYTES * 2 - 1}` },
+        timeout: 8000,
+        raw: true,
+      });
+    } catch {
+      // 头部探测失败（Sollin 手机版对音频 URL 的 lx.request 可能回 500/空响应）→ 按线路信任放行
+      return url;
+    }
     // 直接用原始字节做魔数判定，不做 String() 转换（会破坏二进制）
     const size = Buf.sizeOf(head);
     if (size < 2048) {
@@ -735,7 +744,8 @@ const isPlayableAudio = (url) =>
       url,
       { method: 'GET', headers: { Range: 'bytes=0-8191' }, timeout: 8000, binary: true },
       (err, resp, body) => {
-        if (err || !resp) return resolve(false);
+        // 探测失败无法校验 → 按线路信任（Sollin 手机版音频 URL 请求可能直接报错）
+        if (err || !resp) return resolve(true);
         // Sollin 手机版：音频 URL 的响应是 mediaResponse / 只回 url，没有 body
         if (resp.mediaResponse === true) return resolve(true);
         if (resp.statusCode >= 400) return resolve(false);
@@ -1321,7 +1331,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.13';
+const CURRENT_VERSION = '1.0.14';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
