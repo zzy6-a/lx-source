@@ -1,5 +1,5 @@
 {
-  "version": "1.0.6",
-  "notes": "线路翻新（2026-12-29 实测）：网易主线路改 dm.jfjt.cc（含 48kHz/24bit hires），备线星海；QQ 无损改 fish 同源真 FLAC、搜索改 smartbox；酷狗换星海/kxwa 并按档位选 128k/320k/SQ hash；酷我修搜索解析 bug 并加星海备线；咪咕换星海+kxwa。官方检测 15 项里 14 项可用，QQ 24bit 仍看落月 q14/q10 号池。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.6/xiaoma-music.js"
+  "version": "1.0.7",
+  "notes": "按 fish 1.10.8 的方法补两处：酷我无损改用 br=2000kflac（之前 br=flac 是加密 mgg，所以一直以为酷我没有真无损），实测 44.1kHz/16bit 真 fLaC；咪咕 320k 与无损「换源」到酷我（歌名+歌手 → 酷我搜索 → 320k MP3 / F000 FLAC，花粥那首拿到 48kHz/24bit 42.27MB 真 FLAC）。保留位深校验，不把 16bit 冒充 24bit。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.7/xiaoma-music.js"
 }

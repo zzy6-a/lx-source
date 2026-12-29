@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.6
+ * @version 1.0.7
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -35,12 +35,13 @@
  *
  * 5. 无远端配置、无自毁逻辑、全文可审计；更新只查本仓库 version.json，替换需用户手动确认
  *
- * ── 实测（2026-12-29 线路翻新后）───────────────
- *   网易   dm.jfjt.cc 直连，128k/320k/FLAC(48k 16bit)/FLAC(48k 24bit)
+ * ── 实测（2026-12-30 线路翻新后）───────────────
+ *   网易   dm.jfjt.cc 直连，128k/320k/FLAC(16bit)/FLAC(24bit)
  *   QQ     music.xn--q35am7h.site（fish 同源）：MQ/HQ/SQ(44.1k 16bit FLAC)
  *   酷狗   yy.zddyr.top / yy.kxwa.top，按档位返回 128k/320k/真 FLAC
- *   酷我   nmobi 签名接口（主）+ yy.zddyr.top（备）
- *   咪咕   yy.zddyr.top（主）+ yy.kxwa.top（备），单一码率
+ *   酷我   nmobi 签名接口（br=2000kflac 才是真 FLAC）+ yy.zddyr.top（备）
+ *   咪咕   128k 走星海/kxwa；320k、FLAC 按 fish 的做法换源到酷我
+ *          （酷我 2000kflac 拿真 FLAC，花粥那首是 48kHz/24bit 42.27MB）
  *
  * ── 已知限制 ────────────────────────────────
  *   QQ 部分曲目在 vkeys 上被「账号风控」(code 110001)，q10/q14 都拿不到，
@@ -59,9 +60,9 @@ const { EVENT_NAMES, request, on, send } = globalThis.lx;
 const SOURCES = {
   qq: { name: 'QQ音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
   wy: { name: '网易云', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
-  kw: { name: '酷我音乐', qualities: ['128k', '320k'] },                    // flac 加密，无真无损
+  kw: { name: '酷我音乐', qualities: ['128k', '320k', 'flac'] },            // flac 走 br=2000kflac，真 fLaC
   kg: { name: '酷狗音乐', qualities: ['128k', '320k', 'flac'] },             // 只有一档 lossless
-  mg: { name: '咪咕音乐', qualities: ['128k', '320k'] },                    // 线路单一码率
+  mg: { name: '咪咕音乐', qualities: ['128k', '320k', 'flac'] },             // 320k/flac 换源到酷我
 };
 
 // ---------------- Buffer 兼容层 ----------------
@@ -638,7 +639,9 @@ const wyGdstudio = async (id, quality) => {
 // nmobi + car_ar 客户端签名，三个参数一个都不能少，否则返回 11 秒片段
 // flac24bit 必须映射到 flac：之前漏了这个键，24bit 请求掉进了默认的 128kmp3，
 // 于是检测页「24bit 无损 2.75MB」比「无损 8.99MB」还小 —— 纯属映射 bug。
-const KW_BR = { '128k': '128kmp3', '320k': '320kmp3', flac: 'flac', flac24bit: 'flac' };
+// 关键：br=flac 给的是加密 mgg（O8M1…/7d3e…），br=2000kflac 才是真 fLaC（F000…flac）。
+// 之前判断「酷我 flac 是加密流」就是因为用了 br=flac。
+const KW_BR = { '128k': '128kmp3', '320k': '320kmp3', flac: '2000kflac', flac24bit: '2000kflac' };
 const KW_SOURCE = 'kwplayercar_ar_6.0.1.0_apk_keluze.apk';
 const KW_USER = '7e09dbb97053f47e';
 
@@ -871,14 +874,38 @@ const mgMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^mg_?/i, '').trim();
   if (!id || !/^\d+$/.test(id)) throw new Error('咪咕: 需要数字 songmid');
 
-  // 咪咕线路只有单一码率（约 128k），没有真 FLAC。无损/24bit 档拿不到真无损就抛错，
-  // 让软件降级，不再返回 320k 却顶着「无损」标签。
+  // 咪咕官方线路只有单一码率（约 3.4MB MP3/首）。320k 与无损档按 fish 同一套做法
+  // 「换源」：用歌名+歌手去酷我搜索，拿酷我的 320k MP3 / F000 真 FLAC
+  // （实测《光年之外无名无姓的人》酷我 2000kflac 是 48kHz/24bit 42.27MB）。
+  // 无损档仍然按真实 fLaC 规格校验，拿不到就抛错让软件降级。
+  // 换源到酷我：拿酷我 rid → nmobi（2000kflac 才是真 FLAC / 320kmp3）
+  const viaKuwo = async (q) => {
+    if (!musicInfo.name) throw new Error('咪咕: 缺少歌名，无法换源');
+    const found = await searchKW({ name: musicInfo.name, singer: musicInfo.singer });
+    return kwFetchUrl(found.songmid, q);
+  };
+
   if (quality === 'flac' || quality === 'flac24bit') {
-    throw new Error('咪咕: 线路仅单一码率，无真无损');
+    return raceChecked(
+      [() => viaKuwo('flac')],
+      (url) => checkQualityUrl(url, 'flac'),
+    );
   }
-  const q = quality === '320k' ? '320k' : '128k';
+
+  if (quality === '320k') {
+    // 优先换源到酷我 320k（实测 8.25MB），换源失败再退回咪咕单码率
+    try {
+      const url = await viaKuwo('320k');
+      if (await isPlayableAudio(url)) return url;
+    } catch {}
+    return raceChecked(
+      [() => mgZddyr(id, '320k'), () => mgKxwa(id, '320k', musicInfo)],
+      isPlayableAudio,
+    );
+  }
+
   return raceChecked(
-    [() => mgZddyr(id, q), () => mgKxwa(id, q, musicInfo)],
+    [() => mgZddyr(id, '128k'), () => mgKxwa(id, '128k', musicInfo)],
     isPlayableAudio,
   );
 };
@@ -1157,7 +1184,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.6';
+const CURRENT_VERSION = '1.0.7';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
