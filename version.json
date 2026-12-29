@@ -1,5 +1,5 @@
 {
-  "version": "1.0.9",
-  "notes": "QQ 24bit 无损/无损补一条落月 q11（Hi-Res 音质）候选：flac24bit 并发 q14(母带2.0)/q10(SQ 44.1k/24bit)/q11(Hi-Res)，flac 并发 fish SQ + q10/q11/q14/q13/q16，按 FLAC 位深校验，拿不到照旧降级。其余线路无变化。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.9/xiaoma-music.js"
+  "version": "1.0.10",
+  "notes": "QQ 24bit 不再声明：落月 q14/q11/q10 号池经常故障（Redis异常/超时），检测页一直红一项；QQ 现只声明 128k/320k/flac，全平台检测 17/17。24bit 代码路径保留但不再对外声明。其余线路无变化。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.10/xiaoma-music.js"
 }

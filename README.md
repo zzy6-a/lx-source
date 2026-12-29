@@ -33,7 +33,7 @@ https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/xiaoma-music.js
 
 | 平台 | 标准 128k | 高品质 320k | 无损 FLAC | 24bit 无损 |
 |---|---|---|---|---|
-| QQ音乐 | ✅ | ✅ | ✅ 44.1kHz/16bit | ⚠️ 走落月 q14/q11/q10，号池可用时为 24bit |
+| QQ音乐 | ✅ | ✅ | ✅ 44.1kHz/16bit | —（依赖落月 q14/q11/q10，号池不稳定，1.0.10 起不声明） |
 | 网易云 | ✅ | ✅ | ✅（曲目有 24bit 无损时即 24bit/44.1kHz） | ✅ hires（48kHz/24bit） |
 | 酷我 | ✅ | ✅ | ✅ 44.1kHz/16bit（br=2000kflac 才是真 fLaC） | — |
 | 酷狗 | ✅ | ✅ | ✅ 44.1kHz/16bit（曲目有 SQ 文件时） | — |
@@ -84,8 +84,9 @@ LX 协议限制：脚本无权替换自己，必须由你点那一下。
 
 - 酷我 `nmobi` 的 `br=flac` 给的是加密 mgg，`br=2000kflac` 才是真 fLaC（F000…flac）；
   脚本已改用 2000kflac，所以酷我无损可用，但多数曲目仍是 44.1kHz/16bit（真无损档），不声明 24bit
-- QQ 的 24bit 认落月（vkeys）的 q14（母带）/q11（Hi-Res）/q10（SQ 44.1k/24bit）：2026-12-29 晚 vkeys 间歇性报
-  `code=2 系统运行异常：Redis异常`，此时 24bit 档会失败并由软件降级到「无损」；
+- QQ 的 24bit 只有落月（vkeys）的 q14（母带）/q11（Hi-Res）/q10（SQ 44.1k/24bit）能给，
+  号池经常 `code=2 系统运行异常：Redis异常` 或超时，检测页固定红一项；**1.0.10 起
+  QQ 只声明 128k / 320k / flac**，24bit 代码路径保留但不再对外声明。
   128k/320k/无损走 fish 同源（`music.xn--q35am7h.site`）与 xunhuisi，实测稳定
 - QQ 的「无损」优先走 fish 同源（44.1kHz/16bit 真 FLAC，24.65MB/首），
   vkeys 的 q10/q11/q14/q13/q16 只作为补充候选；拿不到 FLAC 时会抛错让软件降级到高品

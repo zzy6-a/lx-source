@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.9
+ * @version 1.0.10
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -37,7 +37,8 @@
  *
  * ── 实测（2026-12-30 线路翻新后）───────────────
  *   网易   dm.jfjt.cc 直连，128k/320k/FLAC(16bit)/FLAC(24bit)
- *   QQ     music.xn--q35am7h.site（fish 同源）：MQ/HQ/SQ(44.1k 16bit FLAC)
+ *   QQ     music.xn--q35am7h.site（fish 同源）：MQ/HQ/SQ(44.1k 16bit FLAC)；
+ *          24bit 不再声明（落月 q10/q11/q14 号池不稳定，检测页一直红一项）
  *   酷狗   yy.zddyr.top / yy.kxwa.top，按档位返回 128k/320k/真 FLAC
  *   酷我   nmobi 签名接口（br=2000kflac 才是真 FLAC）+ yy.zddyr.top（备）
  *   咪咕   128k 星海/kxwa；320k/flac/flac24bit 用 CDN 路径改写
@@ -59,7 +60,7 @@ const { EVENT_NAMES, request, on, send } = globalThis.lx;
 // 酷我的 flac 是加密流、咪咕只有单一码率、酷狗只有一档无损 —— 不再声明拿不到的档位，
 // 这样软件不会用无损档去请求它们，也就不会出现「标着无损其实是 320k」的假标签。
 const SOURCES = {
-  qq: { name: 'QQ音乐', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
+  qq: { name: 'QQ音乐', qualities: ['128k', '320k', 'flac'] }, // 24bit 依赖落月号池不稳定，不声明
   wy: { name: '网易云', qualities: ['128k', '320k', 'flac', 'flac24bit'] },
   kw: { name: '酷我音乐', qualities: ['128k', '320k', 'flac'] },            // flac 走 br=2000kflac，真 fLaC
   kg: { name: '酷狗音乐', qualities: ['128k', '320k', 'flac'] },             // 只有一档 lossless
@@ -370,7 +371,8 @@ const raceChecked = (tasks, check) => {
 //       2026-12-29 晚 vkeys 间歇性报「Redis异常」，所以只作为 24bit/无损的补充候选。
 //   xunhuisi                           128k/320k 稳定（M4A），flac 是加密流不参与。
 // 路由：128k/320k = fish + xunhuisi + vkeys；flac = fish + vkeys；
-//       flac24bit = 只认 vkeys q14/q10（fish 的 SQ 只有 16bit，不能冒充 24bit）。
+//       flac24bit 代码仍保留（只认 vkeys q14/q11/q10，且按位深校验），但 1.0.10 起
+//       不再在 sources 里声明 —— 号池经常挂，检测页固定红一项，干脆撤掉。
 const QQ_Q = { '128k': 6, '320k': 8 };
 const QQ_Q_XH = { '128k': '128', '320k': '320' };               // xunhuisi 的 quality 字符串
 
@@ -1230,7 +1232,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.9';
+const CURRENT_VERSION = '1.0.10';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
