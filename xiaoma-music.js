@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.8
+ * @version 1.0.9
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -366,7 +366,7 @@ const raceChecked = (tasks, check) => {
 // 三条线路并发（2026-12-29 实测）：
 //   fish 同源（music.xn--q35am7h.site） 一次返回 LQ/MQ/HQ/SQ 全部档位，
 //       SQ = 44.1k/16bit 真 FLAC（24.65MB/首），VIP 曲目也能拿到，首选；只有 http。
-//   vkeys song/link                    q10/q14/q13/q16 偶尔给真无损/24bit；
+//   vkeys song/link                    q10/q11/q14/q13/q16 偶尔给真无损/24bit；
 //       2026-12-29 晚 vkeys 间歇性报「Redis异常」，所以只作为 24bit/无损的补充候选。
 //   xunhuisi                           128k/320k 稳定（M4A），flac 是加密流不参与。
 // 路由：128k/320k = fish + xunhuisi + vkeys；flac = fish + vkeys；
@@ -493,22 +493,24 @@ const qqMusicUrl = async (musicInfo, quality) => {
   };
 
   if (quality === 'flac24bit') {
-    // 真 24bit 母带：只有 vkeys q14(192k/24bit) / q10(44.1k/24bit) 能给，
-    // fish 的 SQ 档实测是 44.1k/16bit，不能冒充，所以这里只并发 vkeys 两条。
-    // 两条都失败（风控/Redis 异常）就抛错，软件自动降到「无损」。
+    // 真 24bit：只有 vkeys 的 q14(臻品母带 2.0, 192k/24bit)、q10(SQ 无损 44.1k/24bit)、
+    // q11(Hi-Res 音质) 能给；fish 的 SQ 档实测是 44.1k/16bit，不能冒充。
+    // 三条都失败（风控/Redis 异常）就抛错，软件自动降到「无损」。
     return race([
       tryLine(qqVkeys, 14, { flacOnly: true, want: 'flac24bit' }),
       tryLine(qqVkeys, 10, { flacOnly: true, want: 'flac24bit' }),
+      tryLine(qqVkeys, 11, { flacOnly: true, want: 'flac24bit' }),
     ]);
   }
 
   if (quality === 'flac') {
     // 真无损：fish(SQ 44.1k/16bit 真 FLAC，首选、最快) 与 vkeys 的
-    // q10/q14/q13/q16 并发，任一先通过 FLAC 规格校验就用它。
+    // q10/q11/q14/q13/q16 并发，任一先通过 FLAC 规格校验就用它。
     // 要求至少是未加密的 fLaC；全部失败才抛错，让软件降到「高品」。
     return race([
       tryLine(qqFish, 'flac', { flacOnly: true, want: 'flac' }),
       tryLine(qqVkeys, 10, { flacOnly: true, want: 'flac' }),
+      tryLine(qqVkeys, 11, { flacOnly: true, want: 'flac' }),
       tryLine(qqVkeys, 14, { flacOnly: true, want: 'flac' }),
       tryLine(qqVkeys, 13, { flacOnly: true, want: 'flac' }),
       tryLine(qqVkeys, 16, { flacOnly: true, want: 'flac' }),
@@ -1228,7 +1230,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.8';
+const CURRENT_VERSION = '1.0.9';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

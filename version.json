@@ -1,5 +1,5 @@
 {
-  "version": "1.0.8",
-  "notes": "咪咕 24bit 无损来了：不用跨平台换源，直接改写咪咕 CDN 路径（/标清高清/MP3_128_16_Stero → /歌曲下载/flac_24bit，去掉 query、中文路径 encodeURI）即可拿到 48kHz/24bit 真 FLAC（花粥那首 42.33MB、稻香 Remix 32.15MB）。同时 320k 改走 MP3_320 路径、无损走 flac 路径；咪咕声明扩到四档，仍按位深校验，曲目没有 24bit 时如实降级。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.8/xiaoma-music.js"
+  "version": "1.0.9",
+  "notes": "QQ 24bit 无损/无损补一条落月 q11（Hi-Res 音质）候选：flac24bit 并发 q14(母带2.0)/q10(SQ 44.1k/24bit)/q11(Hi-Res)，flac 并发 fish SQ + q10/q11/q14/q13/q16，按 FLAC 位深校验，拿不到照旧降级。其余线路无变化。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.9/xiaoma-music.js"
 }
