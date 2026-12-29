@@ -1,5 +1,5 @@
 {
-  "version": "1.0.5",
-  "notes": "小修：脚本头 @homepage 改指本仓库（之前指向 LX Music 官方仓库），并修正注释里「无更新检查」的错误说法——更新只查本仓库 version.json，替换需你手动确认。播放逻辑无变化。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@de70457e9e6cdf31ca00f49ae9c56e700c7575f4/xiaoma-music.js"
+  "version": "1.0.6",
+  "notes": "线路翻新（2026-12-29 实测）：网易主线路改 dm.jfjt.cc（含 48kHz/24bit hires），备线星海；QQ 无损改 fish 同源真 FLAC、搜索改 smartbox；酷狗换星海/kxwa 并按档位选 128k/320k/SQ hash；酷我修搜索解析 bug 并加星海备线；咪咕换星海+kxwa。官方检测 15 项里 14 项可用，QQ 24bit 仍看落月 q14/q10 号池。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.6/xiaoma-music.js"
 }

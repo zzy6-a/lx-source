@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.5
+ * @version 1.0.6
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -35,12 +35,12 @@
  *
  * 5. 无远端配置、无自毁逻辑、全文可审计；更新只查本仓库 version.json，替换需用户手动确认
  *
- * ── 实测（2026-12-15）─────────────────────────
- *   QQ     190-4161 ms  2.3-52.8 MB   ✅ 含 VIP 与真无损 FLAC
- *   网易   698-1304 ms  2.7-33.3 MB   ✅ 含真无损 FLAC
- *   酷我   178-220 ms   4.0-6.0 MB    ✅
- *   酷狗   916-1040 ms  1.85-34.1 MB  ✅ 含真无损 FLAC
- *   咪咕   809-1580 ms  4.5-4.7 MB    ✅
+ * ── 实测（2026-12-29 线路翻新后）───────────────
+ *   网易   dm.jfjt.cc 直连，128k/320k/FLAC(48k 16bit)/FLAC(48k 24bit)
+ *   QQ     music.xn--q35am7h.site（fish 同源）：MQ/HQ/SQ(44.1k 16bit FLAC)
+ *   酷狗   yy.zddyr.top / yy.kxwa.top，按档位返回 128k/320k/真 FLAC
+ *   酷我   nmobi 签名接口（主）+ yy.zddyr.top（备）
+ *   咪咕   yy.zddyr.top（主）+ yy.kxwa.top（备），单一码率
  *
  * ── 已知限制 ────────────────────────────────
  *   QQ 部分曲目在 vkeys 上被「账号风控」(code 110001)，q10/q14 都拿不到，
@@ -361,36 +361,16 @@ const raceChecked = (tasks, check) => {
 };
 
 // ---------------- QQ 音乐 ----------------
-// 主线路：xunhuisi（fish 实际在用的那条），VIP 曲目给完整 C400/C600
-// 备用线路：vkeys song/link（免费曲目的高音质档位可用）
-// vkeys 的 quality 数值映射，实测位深如下（2026-12-15，独立验证）：
-//   q=6  → M500 mp3   128k
-//   q=8  → M800 mp3   320k
-//   q=10 → F000 flac  44.1kHz 24bit  52.8MB  ← 24bit（部分曲目被风控 110001）
-//   q=13 → Q000 flac  44.1kHz 16bit  2ch     ← 真无损，风控曲目也能拿到！
-//   q=14 → AI000 flac 192kHz  24bit 178MB    ← 母带（部分曲目被风控）
-//   q=16 → Q001 flac  44.1kHz 16bit  6ch     ← 全景声，风控曲目也能拿到
-// 关键发现：q10/q14 号池风控时，q13/q16 仍稳定可用（真 FLAC 未加密）。
-// 所以无损档要有多个候选，逐个试到真 FLAC 为止 —— 不再是「风控就降 320k」。
+// 三条线路并发（2026-12-29 实测）：
+//   fish 同源（music.xn--q35am7h.site） 一次返回 LQ/MQ/HQ/SQ 全部档位，
+//       SQ = 44.1k/16bit 真 FLAC（24.65MB/首），VIP 曲目也能拿到，首选；只有 http。
+//   vkeys song/link                    q10/q14/q13/q16 偶尔给真无损/24bit；
+//       2026-12-29 晚 vkeys 间歇性报「Redis异常」，所以只作为 24bit/无损的补充候选。
+//   xunhuisi                           128k/320k 稳定（M4A），flac 是加密流不参与。
+// 路由：128k/320k = fish + xunhuisi + vkeys；flac = fish + vkeys；
+//       flac24bit = 只认 vkeys q14/q10（fish 的 SQ 只有 16bit，不能冒充 24bit）。
 const QQ_Q = { '128k': 6, '320k': 8 };
-// 每个档位的候选线路，按音质从高到低；tryLine 会校验真实规格，不匹配/风控就下一个
-const QQ_FLAC_CANDIDATES = {
-  flac: [10, 14, 13, 16],        // 无损：24bit 优先，风控时退 16bit 真 FLAC
-  flac24bit: [14, 10],           // 24bit 档：只要 q14/q10（真 24bit），拿不到就抛错让软件降到「无损」
-};
 const QQ_Q_XH = { '128k': '128', '320k': '320' };               // xunhuisi 的 quality 字符串
-
-/**
- * QQ 的两条线路能力不同，实测分工（2026-12-14）：
- *
- *   vkeys    免费曲目 → 128k(4.1MB) / 320k(10.3MB) / flac(52.8MB 真 FLAC)
- *            部分曲目 → code=110001「cookie异常：账号被风控无法获取」(实测 2026-12-15)
- *   xunhuisi 免费曲目 → 可用
- *            VIP 曲目  → 128k(2.3MB) / 320k(4.7MB) 可用
- *            flac 档    → 返回 QMC2 加密文件（.flac 后缀但内容是加密的，播不了）
- *
- * 所以 flac 只能走 vkeys；q10 失败时先试 q14（母带），再不行由调用方降级到 320k。
- */
 
 const qqXunhuisi = async (mid, quality) => {
   // xunhuisi 不支持真无损，flac 请求直接交给 vkeys 那条线，这里不参与
@@ -429,6 +409,31 @@ const qqVkeys = async (mid, quality) => {
   const u = data && data.data && (data.data.url || data.data.link);
   if (!u) throw new Error(`QQ(vk q${q}): code=${data && data.code} ${data && (data.message || data.msg) || ''}`);
   return httpsify(u);
+};
+
+/**
+ * fish 同源解析（music.xn--q35am7h.site）：
+ * 一次返回该曲目的全部档位（SQ 超品 FLAC / HQ 高品 M4A / MQ 普通 M4A / LQ 标准 M4A），
+ * 不需要 mid 以外的参数，也不校验 Referer。2026-12-29 实测覆盖 VIP 曲目（光年之外、稻香）。
+ * 注意该站只有 http，没有 https（TLS 握手直接失败）。
+ */
+const QQ_FISH_URL = 'http://music.xn--q35am7h.site/';
+const qqFish = async (mid, quality) => {
+  const data = await getJson(
+    QQ_FISH_URL + '?api=get_song_with_source&id=' + encodeURIComponent(mid) +
+      '&source=' + encodeURIComponent('QQ音乐'),
+    { timeout: 8000 },
+  );
+  const list = (data && Array.isArray(data.data) && data.data) || [];
+  if (!list.length) throw new Error('QQ(fish): 无数据');
+  const byTs = (re) => list.find((x) => x && x.url && re.test(String(x.ts || '')));
+  const byType = (t) => list.find((x) => x && x.url && x.type === t);
+  let item = null;
+  if (quality === '128k') item = byTs(/MQ/i) || byTs(/LQ/i) || byType('m4a');
+  else if (quality === '320k') item = byTs(/HQ/i) || byType('m4a');
+  else item = byTs(/SQ/i) || byType('flac') || list[0];
+  if (!item || !item.url) throw new Error('QQ(fish): 无地址');
+  return httpsify(item.url);
 };
 
 /** 校验返回的地址确实是可播音频：看前几个字节的魔数 */
@@ -485,31 +490,27 @@ const qqMusicUrl = async (musicInfo, quality) => {
     return url;
   };
 
-  /** 按候选 quality 数字逐个试，高音质优先；全部失败才抛错 */
-  const tryFlacCandidates = async (quals, want) => {
-    let lastErr = null;
-    for (const q of quals) {
-      try {
-        // 顺序尝试：q10/q14 这些高音质先试，风控/规格不符才退到 q13/q16
-        return await tryLine(qqVkeys, q, { flacOnly: true, want })();
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    throw lastErr || new Error('QQ: 无损候选全失败');
-  };
-
   if (quality === 'flac24bit') {
-    // 真 24bit 母带：q14(192k/24bit) → q10(44.1k/24bit)。全是 24bit，
-    // 规格由 tryLine 的 want='flac24bit' 校验。两个都被风控就抛错，软件降到「无损」。
-    return tryFlacCandidates(QQ_FLAC_CANDIDATES.flac24bit, 'flac24bit');
+    // 真 24bit 母带：只有 vkeys q14(192k/24bit) / q10(44.1k/24bit) 能给，
+    // fish 的 SQ 档实测是 44.1k/16bit，不能冒充，所以这里只并发 vkeys 两条。
+    // 两条都失败（风控/Redis 异常）就抛错，软件自动降到「无损」。
+    return race([
+      tryLine(qqVkeys, 14, { flacOnly: true, want: 'flac24bit' }),
+      tryLine(qqVkeys, 10, { flacOnly: true, want: 'flac24bit' }),
+    ]);
   }
 
   if (quality === 'flac') {
-    // 真无损：q10(24bit) → q14(母带) → q13(16bit 真无损) → q16(6ch)。
-    // 关键：q13/q16 不受 q10/q14 的账号风控影响，所以风控曲目也能拿到真 FLAC，
-    // 不再降成 320k MP3。全部失败才抛错让软件降到「高品」。
-    return tryFlacCandidates(QQ_FLAC_CANDIDATES.flac, 'flac');
+    // 真无损：fish(SQ 44.1k/16bit 真 FLAC，首选、最快) 与 vkeys 的
+    // q10/q14/q13/q16 并发，任一先通过 FLAC 规格校验就用它。
+    // 要求至少是未加密的 fLaC；全部失败才抛错，让软件降到「高品」。
+    return race([
+      tryLine(qqFish, 'flac', { flacOnly: true, want: 'flac' }),
+      tryLine(qqVkeys, 10, { flacOnly: true, want: 'flac' }),
+      tryLine(qqVkeys, 14, { flacOnly: true, want: 'flac' }),
+      tryLine(qqVkeys, 13, { flacOnly: true, want: 'flac' }),
+      tryLine(qqVkeys, 16, { flacOnly: true, want: 'flac' }),
+    ]);
   }
 
   const q = quality === '128k' || quality === '320k' ? quality : '320k';
@@ -519,32 +520,61 @@ const qqMusicUrl = async (musicInfo, quality) => {
   // 先拿到哪条就用哪条，避免串行等待导致的 3s+ 延迟。
   const lines = q === '128k'
     ? [
+        tryLine(qqFish, '128k'),
         tryLine(qqVkeys, '128k'),
         tryLine(qqXunhuisi, '128k'),
         tryLine(qqXunhuisi, '320k'),
         tryLine(qqVkeys, '320k'),
       ]
-    : [tryLine(qqVkeys, q), tryLine(qqXunhuisi, q)];
+    : [tryLine(qqFish, q), tryLine(qqVkeys, q), tryLine(qqXunhuisi, q)];
 
   return race(lines);
 };
 
 // ---------------- 网易云 ----------------
-// 两个 haitang 域名都可用，但可用性会各自漂移，所以都并发。
-const WY_HAITANG_HOSTS = ['music.haitangw.cc', 'musicapi.haitangw.net'];
+// 2026-12-29 实测：海堂系（music.haitangw.cc / musicapi.haitangw.net）的
+// /music/wy_song_kw.php 已 404、gdstudio 已 521，两条都下线了。
+// 现在主线路是 dm.jfjt.cc（Song_V1），备用是星海 yy.zddyr.top。
+//
+// dm.jfjt.cc 必须带 Referer: https://dm.jfjt.cc/，不带会返回
+// status 401「未授权访问：请通过官方网页使用」。level 实测：
+//   standard 3.59MB MP3   exhigh 8.96MB MP3
+//   lossless 26.84MB FLAC 48kHz/16bit   hires 48.36MB FLAC 48kHz/24bit
+//   jymaster 82.94MB FLAC 96kHz/24bit
+const WY_DM_LEVEL = {
+  '128k': 'standard', '320k': 'exhigh', flac: 'lossless', flac24bit: 'hires',
+};
 
-const wyHaitangHost = async (host, id, quality) => {
-  // flac 也要请求 lossless（以前误写成 exhigh，等于主动放弃无损）
-  const lvl = { '128k': 'standard', '320k': 'higher', flac: 'lossless', flac24bit: 'lossless' }[quality] || 'standard';
+const wyDm = async (id, quality) => {
+  const lvl = WY_DM_LEVEL[quality] || 'standard';
   const data = await getJson(
-    `https://${host}/music/wy_song_kw.php` +
-      '?type=json&id=' + encodeURIComponent(id) + '&level=' + lvl,
-    { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 6000 },
+    'https://dm.jfjt.cc/Song_V1',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Referer: 'https://dm.jfjt.cc/',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      body: 'url=' + encodeURIComponent(id) + '&level=' + lvl + '&type=json',
+      timeout: 8000,
+    },
   );
-  if (!data || data.code !== 200) throw new Error('网易: ' + ((data && data.msg) || '失败'));
-  const u = data.data && data.data.url;
-  if (!u) throw new Error('网易: 无地址');
+  const u = data && data.data && data.data.url;
+  if (!u) throw new Error('网易(dm): ' + ((data && (data.message || data.msg)) || '无地址'));
   return httpsify(u);
+};
+
+const wyZddyr = async (id, quality) => {
+  const data = await getJson(
+    'https://yy.zddyr.top/lx/api/?source=netease&songmid=' + encodeURIComponent(id) +
+      '&quality=' + encodeURIComponent(quality),
+    { timeout: 8000 },
+  );
+  if (!data || data.code !== 200 || !data.url) {
+    throw new Error('网易(星海): ' + ((data && data.msg) || '无地址'));
+  }
+  return httpsify(data.url);
 };
 
 const wyOfficial = async (id, quality) => {
@@ -564,19 +594,20 @@ const wyOfficial = async (id, quality) => {
 };
 
 /**
- * 网易四线并发：gdstudio + 两个 haitang 域名 + 官方。
+ * 网易四线并发：dm.jfjt.cc（主）+ 星海 yy.zddyr.top（备）+ gdstudio + 官方。
  *
  * 「try max num」是宿主在多次拿到 reject 后给出的提示。网易线路本身会
- * 间歇性抖动（同一 id 一会儿 404 一会儿正常），单条线失败率高。
- * 多线并发能把「某条线正好在抖」的概率摊薄。
+ * 间歇性抖动，单条线失败率高；多线并发能把「某条线正好在抖」的概率摊薄。
+ * 无损/24bit 档仍逐条按真实 FLAC 规格校验，不匹配就由软件降级。
  */
 const wyMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^wy_?/i, '');
   if (!id) throw new Error('网易: 缺少 songmid');
 
   const lines = [
+    () => wyDm(id, quality),
+    () => wyZddyr(id, quality),
     () => wyGdstudio(id, quality),
-    ...WY_HAITANG_HOSTS.map((h) => () => wyHaitangHost(h, id, quality)),
     () => wyOfficial(id, quality),
   ];
 
@@ -697,113 +728,145 @@ const kwFetchUrl = async (rid, quality) => {
   return httpsify(block.url);
 };
 
+const kwZddyr = async (rid, quality) => {
+  const data = await getJson(
+    'https://yy.zddyr.top/lx/api/?source=kw&songmid=' + encodeURIComponent(rid) +
+      '&quality=' + encodeURIComponent(quality),
+    { timeout: 8000 },
+  );
+  if (!data || data.code !== 200 || !data.url) {
+    throw new Error('酷我(星海): ' + ((data && data.msg) || '无地址'));
+  }
+  return httpsify(data.url);
+};
+
 const kwMusicUrl = async (musicInfo, quality) => {
   const rid = String(musicInfo.songmid || '').replace(/^kw_?/i, '');
   if (!rid) throw new Error('酷我: 缺少 songmid');
 
-  const url = await kwFetchUrl(rid, quality);
+  // nmobi 签名接口（主）+ 星海 yy.zddyr.top（备）并发；
+  // 用 raceChecked 做可播校验，第一条不合格（试听片段、加密流）会自动换下一条。
+  const lines = [() => kwFetchUrl(rid, quality), () => kwZddyr(rid, quality)];
 
   // 无损档：酷我的 flac 是加密流（不是 fLaC），拿不到真 FLAC 就抛错让软件降级，
   // 不返回 320k 却顶着「无损」标签。
   if (quality === 'flac' || quality === 'flac24bit') {
-    if (await checkQualityUrl(url, quality)) return url;
-    throw new Error('酷我: 无损为加密流/无真无损资源');
+    return raceChecked(lines, (url) => checkQualityUrl(url, quality));
   }
 
-  if (await isPlayableAudio(url)) return url;
-  throw new Error('酷我: 返回内容不是可解码音频');
+  return raceChecked(lines, isPlayableAudio);
 };
 
 // ---------------- 酷狗 ----------------
 /**
- * 酷狗的官方直连接口（playInfo / trackercdn v2 / wwwapi play）全部需要客户端签名，
-// 匿名请求一律被拒（Bad key / err_code=30020）。所以只能走转发站。
+ * 2026-12-29 实测：
+ *   - 海堂系转发站（musicapi.haitangw.net / music.haitangw.cc）的
+ *     /music/kg_song_kw.php 已 404，整条线下线；
+ *   - 酷狗官方 m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash= 仍可用，
+ *     但只会给 128k MP3，作为最低档兜底；
+ *   - 星海主后端 yy.zddyr.top（?source=kg&songmid=<hash>&mainHash=<hash>&quality=）
+ *     实测 128k/320k/FLAC 都返回酷狗官方 CDN 直链，FLAC 是 44.1k/16bit 真 fLaC；
+ *   - yy.kxwa.top 同源，作为备线并发。
  *
- * 海堂的 kg 接口是「换源」逻辑：它用自己的资源池找同曲目，
- * 返回的 url 经常指向酷我 CDN（car-bj.kuwo.cn），而不是酷狗本身。
- * 两个域名互补 —— 同一个 level 下，一个能出另一个可能出 None：
- *
- *   musicapi.haitangw.net  lossless → FLAC 34.14MB ✅   （music.haitangw.cc 该档为 None）
- *   music.haitangw.cc      exhigh   → MP3  12.23MB ✅   （musicapi 该档为 None）
- *
- * 所以两个域名 × 三个 level 全并发，谁先给可播地址用谁。
+ * 播放地址必须用 hash。搜索时把 128k/320k/无损 三个 hash 分开存进 extra，
+ * 请求哪一档就用哪一档的 hash，避免拿 128k 的 hash 去要无损。
  */
-const KG_LEVELS = {
-  '128k': ['standard', 'higher'],
-  '320k': ['higher', 'exhigh'],
-  flac: ['lossless', 'exhigh'],
-  flac24bit: ['lossless', 'exhigh'],
-};
-const KG_HOSTS = ['musicapi.haitangw.net', 'music.haitangw.cc'];
-
-const kgFromHost = async (host, hash, level) => {
+const kgZddyr = async (hash, quality) => {
   const data = await getJson(
-    `https://${host}/music/kg_song_kw.php?type=json&id=${encodeURIComponent(hash)}&level=${level}`,
-    { headers: { 'User-Agent': 'Mozilla/5.0' } },
+    'https://yy.zddyr.top/lx/api/?source=kg&quality=' + encodeURIComponent(quality) +
+      '&songmid=' + encodeURIComponent(hash) + '&mainHash=' + encodeURIComponent(hash),
+    { timeout: 8000 },
   );
-  if (!data || data.code !== 200) throw new Error(`酷狗(${host}/${level}): ${(data && data.msg) || '失败'}`);
-  const u = data.data && data.data.url;
-  if (!u || !/^https?:\/\//i.test(u)) throw new Error(`酷狗(${host}/${level}): 无地址`);
-  return httpsify(u);
-};
-
-/**
- * 酷狗按档位挑线路。
- *
- * 全部 6 条并发会让 128k 请求也拿到 34MB 的 FLAC —— 能用但白白浪费带宽，
- * 手机流量场景尤其难受。所以按档位分组，组内并发、组间兜底：
- *   先试「匹配该档位」的线路，全失败才退到相邻档位。
- */
-const KG_PREF = {
-  '128k': ['standard', 'higher'],
-  '320k': ['higher', 'exhigh', 'lossless'],
-  flac: ['lossless', 'exhigh', 'higher'],
-  // 之前漏了 flac24bit，掉进 KG_PREF['128k'] → 24bit 拿到的比无损还小（1.37MB）
-  flac24bit: ['lossless', 'exhigh', 'higher'],
-};
-
-const kgTryLevels = async (hash, levels, check) => {
-  const tasks = [];
-  for (const host of KG_HOSTS) {
-    for (const lv of levels) tasks.push(() => kgFromHost(host, hash, lv));
+  if (!data || data.code !== 200 || !data.url) {
+    throw new Error('酷狗(星海): ' + ((data && data.msg) || '无地址'));
   }
-  return check ? raceChecked(tasks, check) : race(tasks);
+  return httpsify(data.url);
+};
+
+const kgKxwa = async (hash, quality) => {
+  const data = await getJson(
+    'https://yy.kxwa.top/lx/api/?source=kg&songmid=' + encodeURIComponent(hash) +
+      '&quality=' + encodeURIComponent(quality),
+    { timeout: 8000 },
+  );
+  if (!data || data.code !== 200 || !data.url) {
+    throw new Error('酷狗(kxwa): ' + ((data && data.msg) || '无地址'));
+  }
+  return httpsify(data.url);
+};
+
+const kgDirect = async (hash) => {
+  const data = await getJson(
+    'https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=' + encodeURIComponent(hash),
+    { headers: { 'User-Agent': 'Mozilla/5.0' }, timeout: 8000 },
+  );
+  const u = data && (data.url || (data.data && data.data.url));
+  if (!u) throw new Error('酷狗直连: ' + ((data && data.errmsg) || '无地址'));
+  return httpsify(u);
 };
 
 const kgMusicUrl = async (musicInfo, quality) => {
   const extra = musicInfo.extra || {};
   // 酷狗的播放地址必须用 hash，songmid 只是数字 id
-  const hash = String(extra.hash || musicInfo.hash || musicInfo.songmid || '').trim();
-  if (!hash) throw new Error('酷狗: 缺少 hash');
+  const base = String(extra.hash || musicInfo.hash || musicInfo.songmid || '').trim();
+  if (!base) throw new Error('酷狗: 缺少 hash');
+  // 按请求档位选对应 hash；该曲目没有对应档位（如无 SQ 文件）时退回通用 hash，
+  // 由后面的真实规格校验决定是否降级，绝不给假 FLAC 标签。
+  const hash = (quality === 'flac' || quality === 'flac24bit')
+    ? String(extra.hashflac || base).trim()
+    : (quality === '320k' ? String(extra.hash320 || base).trim() : base);
 
   if (quality === 'flac' || quality === 'flac24bit') {
-    // 酷狗 lossless 转发站有时给真 FLAC，有时给换源的 M4A/MP3。
-    // 只接受真实规格匹配的，拿不到就抛错让软件降级。
-    const levels = KG_PREF[quality];
-    return kgTryLevels(hash, levels, (url) => checkQualityUrl(url, quality));
+    // 星海/kxwa 的 flac 档有时拿不到真 FLAC（返回 128k/320k MP3），
+    // 用 checkQualityUrl 卡死规格，拿不到就抛错让软件降级。
+    return raceChecked(
+      [() => kgZddyr(hash, 'flac'), () => kgKxwa(hash, 'flac')],
+      (url) => checkQualityUrl(url, 'flac'),
+    );
   }
 
-  const levels = KG_PREF[quality] || KG_PREF['128k'];
-  try {
-    return await kgTryLevels(hash, levels);
-  } catch (e) {
-    // 兜底：把没试过的 level 全试一遍，宁可给高码率也不让你没歌听
-    const tried = new Set(levels);
-    const rest = ['standard', 'higher', 'exhigh', 'lossless'].filter((l) => !tried.has(l));
-    if (!rest.length) throw e;
-    return kgTryLevels(hash, rest);
-  }
+  const q = quality === '128k' ? '128k' : '320k';
+  const lines = [() => kgZddyr(hash, q), () => kgKxwa(hash, q)];
+  // 128k 档再挂一条酷狗官方直连兜底
+  if (q === '128k') lines.push(() => kgDirect(hash));
+  return raceChecked(lines, isPlayableAudio);
 };
 
 // ---------------- 咪咕 ----------------
 /**
- * 咪咕官方接口（querycontentbyId / getPlayInfo / cms_detail）全部返回
- * 「columnInfo 为空」或前端 HTML，已不可用。
- *
- * kxwa 线路可用：需要 songmid（数字 id），不认 copyrightId。
- * 注意它三档返回的是同一个文件（该线路只有单一码率），
- * 但保证能播 —— 不会给你一个标着无损的空地址。
+ * 2026-12-29 实测：
+ *   - 咪咕官方接口（querycontentbyId / getPlayInfo / listen-url）仍返回
+ *     「columnInfo 为空」/「内部错误」，不可用；
+ *   - 搜索仍用 app.c.nf.migu.cn 的 search_all.do（返回 id / copyrightId）；
+ *   - 解析改用星海 yy.zddyr.top（主）+ yy.kxwa.top（备），都需要搜索得到的数字 id，
+ *     不认 copyrightId。两条线路都只有单一码率（实测 3.46MB MP3，128k/320k 同一文件）。
  */
+const mgZddyr = async (id, quality) => {
+  const data = await getJson(
+    'https://yy.zddyr.top/lx/api/?source=mg&songmid=' + encodeURIComponent(id) +
+      '&quality=' + encodeURIComponent(quality),
+    { timeout: 8000 },
+  );
+  if (!data || !data.url) throw new Error('咪咕(星海): ' + ((data && data.msg) || '无地址'));
+  if (data.code !== undefined && data.code !== 200) {
+    throw new Error('咪咕(星海): ' + ((data && data.msg) || ('code=' + data.code)));
+  }
+  return httpsify(data.url);
+};
+
+const mgKxwa = async (id, quality, musicInfo) => {
+  const data = await getJson(
+    'https://yy.kxwa.top/lx/api/?source=mg' +
+      '&songmid=' + encodeURIComponent(id) +
+      '&quality=' + encodeURIComponent(quality) +
+      '&name=' + encodeURIComponent(musicInfo.name || '') +
+      '&singer=' + encodeURIComponent(musicInfo.singer || ''),
+    { timeout: 8000 },
+  );
+  if (!data || !data.url) throw new Error('咪咕(kxwa): ' + ((data && data.msg) || '无地址'));
+  return httpsify(data.url);
+};
+
 const mgMusicUrl = async (musicInfo, quality) => {
   const id = String(musicInfo.songmid || '').replace(/^mg_?/i, '').trim();
   if (!id || !/^\d+$/.test(id)) throw new Error('咪咕: 需要数字 songmid');
@@ -813,16 +876,11 @@ const mgMusicUrl = async (musicInfo, quality) => {
   if (quality === 'flac' || quality === 'flac24bit') {
     throw new Error('咪咕: 线路仅单一码率，无真无损');
   }
-  const q = quality;
-  const data = await getJson(
-    'https://yy.kxwa.top/lx/api/?source=mg' +
-      '&songmid=' + encodeURIComponent(id) +
-      '&quality=' + q +
-      '&name=' + encodeURIComponent(musicInfo.name || '') +
-      '&singer=' + encodeURIComponent(musicInfo.singer || ''),
+  const q = quality === '320k' ? '320k' : '128k';
+  return raceChecked(
+    [() => mgZddyr(id, q), () => mgKxwa(id, q, musicInfo)],
+    isPlayableAudio,
   );
-  if (!data || !data.url) throw new Error('咪咕: ' + ((data && data.msg) || '无地址'));
-  return httpsify(data.url);
 };
 
 // ---------------- 按歌名搜索（反查 ID）----------------
@@ -830,12 +888,13 @@ const mgMusicUrl = async (musicInfo, quality) => {
  * 软件「批量音源可用性检测」只传 { name, singer }，没有 songmid。
  * 这种情况下先调该平台的搜索接口反查 ID，再走正常解析。
  *
- * 各平台搜索接口实测（2026-12-15）：
- *   QQ    c.y.qq.com/soso/fcgi-bin/client_search_cp   ✅ 返回 songmid
- *   网易  music.163.com/api/search/get/web            ✅ 返回 song id
- *   酷我  search.kuwo.cn/r.s (mobi=1&vipver=1)        ✅ 返回 MUSICRID
- *   酷狗  mobilecdn.kugou.com/api/v3/search/song      ✅ 返回 hash + album_id
- *   咪咕  无公开搜索接口                              ❌ 只能靠调用方给 id
+ * 各平台搜索接口实测（2026-12-29）：
+ *   QQ    c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg  ✅ 返回 song.mid
+ *         （旧的 soso/client_search_cp 已 500，vkeys 搜索 504/Redis 异常，都不能用）
+ *   网易  music.163.com/api/search/get/web               ✅ 返回 song id
+ *   酷我  search.kuwo.cn/r.s (mobi=1&vipver=1)           ✅ 返回 MUSICRID
+ *   酷狗  songsearch.kugou.com/song_search_v2            ✅ 返回 FileHash/HQFileHash/SQFileHash
+ *   咪咕  app.c.nf.migu.cn/.../search_all.do             ✅ 返回 id / copyrightId
  */
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s\-_.·]/g, '');
@@ -853,17 +912,16 @@ const looksLike = (want, gotName, gotSinger) => {
   return nameOk && singerOk;
 };
 
-/** QQ：搜索出 songmid */
+/** QQ：搜索出 songmid（smartbox，最多 4 条，字段 name/singer/mid） */
 const searchQQ = async (want) => {
   const kw = encodeURIComponent(`${want.name} ${want.singer}`.trim());
   const data = await getJson(
-    `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=5&w=${kw}&format=json`,
-    { headers: { Referer: 'https://y.qq.com/', 'User-Agent': 'Mozilla/5.0' } },
+    `https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${kw}&format=json`,
+    { headers: { Referer: 'https://y.qq.com/', 'User-Agent': 'Mozilla/5.0' }, timeout: 6000 },
   );
-  const list = (data && data.data && data.data.song && data.data.song.list) || [];
+  const list = (data && data.data && data.data.song && data.data.song.itemlist) || [];
   for (const s of list) {
-    const singers = (s.singer || []).map((x) => x.name).join('/');
-    if (looksLike(want, s.songname, singers) && s.songmid) return { songmid: s.songmid };
+    if (looksLike(want, s.name, s.singer) && s.mid) return { songmid: s.mid };
   }
   throw new Error('QQ 搜索: 无匹配');
 };
@@ -886,19 +944,20 @@ const searchWY = async (want) => {
 /** 酷我：搜索出 rid */
 const searchKW = async (want) => {
   const kw = encodeURIComponent(`${want.name} ${want.singer}`.trim());
-  const data = await http(
+  const raw = await http(
     `https://search.kuwo.cn/r.s?all=${kw}&ft=music&encoding=utf8&rformat=json` +
       `&mobi=1&vipver=1&pn=0&rn=5`,
   );
-  const text = String(data || '').replace(/'/g, '"');
-  let json = null;
-  try { json = JSON.parse(text); } catch { }
-  const list = (json && json.abslist) || [];
+  // 关键修复（1.0.6）：lx.request 的 body 对 JSON 响应已经是对象，
+  // 旧代码 String(data) 得到 "[object Object]"，JSON.parse 必失败 → 永远「无匹配」。
+  const json = toJson(raw);
+  const list = (json && (json.abslist || json.data)) || [];
   for (const s of list) {
-    const rid = String(s.MUSICRID || '').replace('MUSIC_', '');
-    if (looksLike(want, s.SONGNAME, s.ARTIST) && rid) return { songmid: rid };
+    const rid = String(s.MUSICRID || s.rid || '').replace('MUSIC_', '');
+    if (looksLike(want, s.SONGNAME || s.name, s.ARTIST || s.artist) && rid) return { songmid: rid };
   }
-  // JSON 解析失败时退化成正则捞
+  // 万一宿主给的是字符串且解析失败，退化成正则捞
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
   const m = text.match(/"MUSICRID":"MUSIC_(\d+)"/);
   if (m) return { songmid: m[1] };
   throw new Error('酷我搜索: 无匹配');
@@ -911,17 +970,31 @@ const searchKG = async (want) => {
   // 证书 altnames 里没有 kugou.com，Node/Electron 的 fetch 会直接报
   // "Hostname/IP does not match certificate's altnames"。
   // songsearch.kugou.com 证书正常，且返回结构够用。
+  // 必须带 platform=WebFilter 等参数，否则返回的 HQFileHash/SQFileHash 全是空串，
+  // 拿不到 320k 和无损的 hash（实测 2026-12-29：带上后 光年之外 有 hq/sq hash）。
   const data = await getJson(
-    `https://songsearch.kugou.com/song_search_v2?keyword=${kw}&page=1&pagesize=5`,
+    `https://songsearch.kugou.com/song_search_v2?keyword=${kw}&page=1&pagesize=5` +
+      `&platform=WebFilter&tag=em&filter=2&iscorrection=1&privilege_filter=1`,
     { headers: { 'User-Agent': 'Mozilla/5.0' } },
   );
   const list = (data && data.data && data.data.lists) || [];
+  const strip = (s) => String(s || '').replace(/<[^>]+>/g, '');   // 搜索结果带 <em> 高亮
   for (const s of list) {
-    const hash = s.FileHash || s.HQFileHash || s.SQFileHash;
-    if (looksLike(want, s.SongName, s.SingerName) && hash) {
+    const fh = s.FileHash || '';
+    const hq = s.HQFileHash || '';
+    const sq = s.SQFileHash || '';
+    const hash = fh || hq || sq;
+    if (looksLike(want, strip(s.SongName), strip(s.SingerName)) && hash) {
       return {
         songmid: String(s.AlbumID || hash),
-        extra: { source: 'kg', hash, albumAudioId: String(s.AlbumID || '') },
+        extra: {
+          source: 'kg',
+          hash,
+          hash128: fh,
+          hash320: hq,
+          hashflac: sq,
+          albumAudioId: String(s.AlbumID || ''),
+        },
       };
     }
   }
@@ -1084,7 +1157,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.5';
+const CURRENT_VERSION = '1.0.6';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
