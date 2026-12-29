@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.10
+ * @version 1.0.11
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -919,7 +919,9 @@ const mgMusicUrl = async (musicInfo, quality) => {
 
   // 咪咕 CDN 路径改写：拿 128k 原链 → 改目录/后缀 → 交给校验
   const viaRewrite = async (q) => {
-    const base = await raceChecked(baseLines, isPlayableAudio);
+    // 只竞速拿 URL，不再先做一次 8KB 探测 —— 改写后的地址紧接着就会被
+    // checkQualityUrl / isPlayableAudio 校验，那一次探测是多余的（省 ~50-150ms）
+    const base = await race(baseLines);
     const u = rewriteMiguUrl(base, q);
     if (!u || u === base) throw new Error('咪咕: 无法改写 CDN 路径');
     return u;
@@ -1017,23 +1019,35 @@ const searchWY = async (want) => {
 };
 
 /** 酷我：搜索出 rid */
+const kwParse = (raw) => {
+  if (raw && typeof raw === 'object' && !Buf.isBuffer(raw)) return raw;
+  const s = String(raw || '');
+  try { return JSON.parse(s); } catch {}
+  try { return JSON.parse(s.replace(/'/g, '"')); } catch {}
+  return null;
+};
+
 const searchKW = async (want) => {
   const kw = encodeURIComponent(`${want.name} ${want.singer}`.trim());
+  // client=kt 这组参数是 fish 在用的那套：实测 56-62ms；
+  // 旧的 mobi=1&vipver=1 参数 189-455ms。kt 返回单引号伪 JSON，kwParse 兼容。
   const raw = await http(
-    `https://search.kuwo.cn/r.s?all=${kw}&ft=music&encoding=utf8&rformat=json` +
-      `&mobi=1&vipver=1&pn=0&rn=5`,
+    `https://search.kuwo.cn/r.s?client=kt&all=${kw}&ft=music&cluster=0&strategy=2012` +
+      `&encoding=utf8&rformat=json&ver=mbox&plat=pc&vipver=WAR_DUMMY_VERSION` +
+      `&show_copyright_off=1&pn=0&rn=5`,
   );
-  // 关键修复（1.0.6）：lx.request 的 body 对 JSON 响应已经是对象，
-  // 旧代码 String(data) 得到 "[object Object]"，JSON.parse 必失败 → 永远「无匹配」。
-  const json = toJson(raw);
+  const json = kwParse(raw);
   const list = (json && (json.abslist || json.data)) || [];
+  const clean = (x) => String(x || '').replace(/&nbsp;/g, ' ').replace(/<[^>]+>/g, '');
   for (const s of list) {
     const rid = String(s.MUSICRID || s.rid || '').replace('MUSIC_', '');
-    if (looksLike(want, s.SONGNAME || s.name, s.ARTIST || s.artist) && rid) return { songmid: rid };
+    if (looksLike(want, clean(s.SONGNAME || s.name), clean(s.ARTIST || s.artist)) && rid) {
+      return { songmid: rid };
+    }
   }
-  // 万一宿主给的是字符串且解析失败，退化成正则捞
+  // 解析失败时退化成正则捞（兼容单/双引号）
   const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
-  const m = text.match(/"MUSICRID":"MUSIC_(\d+)"/);
+  const m = text.match(/['"]MUSICRID['"]\s*:\s*['"]MUSIC_(\d+)['"]/);
   if (m) return { songmid: m[1] };
   throw new Error('酷我搜索: 无匹配');
 };
@@ -1097,6 +1111,10 @@ const searchMG = async (want) => {
 
 const SEARCHERS = { qq: searchQQ, wy: searchWY, kw: searchKW, kg: searchKG, mg: searchMG };
 
+// 搜索反查结果缓存 10 分钟：检测页「重新检测」/同曲重复播放时省掉一次搜索往返
+const searchCache = new Map();
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+
 /**
  * 把 { name, singer } 补全成 { songmid, extra }。
  * 已经有 songmid 的直接返回，不动。
@@ -1111,7 +1129,17 @@ const resolveSong = async (key, mi) => {
     throw new Error(`${SOURCES[key].name}: 无公开搜索接口，请提供 songmid`);
   }
 
-  const found = await searcher(mi);
+  const sKey = `${key}|${norm(mi.name)}|${norm(mi.singer)}`;
+  const hit = searchCache.get(sKey);
+  let found = hit && Date.now() - hit.at < SEARCH_CACHE_TTL_MS ? hit.found : null;
+  if (!found) {
+    found = await searcher(mi);
+    searchCache.set(sKey, { at: Date.now(), found });
+    if (searchCache.size > 200) {
+      const now = Date.now();
+      for (const [k, v] of searchCache) if (now - v.at > SEARCH_CACHE_TTL_MS) searchCache.delete(k);
+    }
+  }
   return {
     ...mi,
     songmid: found.songmid,
@@ -1232,7 +1260,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.10';
+const CURRENT_VERSION = '1.0.11';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
