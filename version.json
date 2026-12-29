@@ -1,5 +1,5 @@
 {
-  "version": "1.0.14",
-  "notes": "Sollin 手机版（WebView lx 沙箱）补充兼容：音频 URL 的 lx.request 除了 mediaResponse/空 body，还可能直接抛 HTTP 500 之类的错误；此前 tryLine/getFlacSpec/isPlayableAudio 把这种探测失败当作失败，导致 QQ/KW/KG 等走校验的线路全挂（截图为 QQ 128K/320K HTTP 500、FLAC24bit 返回的地址无内容）。现在探测失败一律按线路信任放行，hires 档已映射到各平台最高档；桌面端字节校验不变（请求成功时仍严格校验）。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.14/xiaoma-music.js"
+  "version": "1.1.0",
+  "notes": "1.1.0 汇总：线路换新（网易 dm.jfjt.cc、QQ fish 同源、酷狗/咪咕 星海+kxwa、酷我 2000kflac 真无损、咪咕 CDN 路径改写 flac_24bit 真 24bit、搜索反查缓存/酷我 kt 参数降延迟）；撤掉 QQ 24bit 声明；手机端（LX Music QuickJS + Sollin WebView 沙箱）探测容错：识别 mediaResponse/空 body/HTTP 500，拿不到字节按线路信任，hires 档映射最高档。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.1.0/xiaoma-music.js"
 }

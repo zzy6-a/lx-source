@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.14
+ * @version 1.1.0
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -1331,7 +1331,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.14';
+const CURRENT_VERSION = '1.1.0';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {
