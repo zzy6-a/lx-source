@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.11
+ * @version 1.0.12
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -86,8 +86,10 @@ const Buf = {
   isBuffer(v) {
     if (HAS_NATIVE_BUFFER) return Buffer.isBuffer(v);
     if (!v) return false;
-    // 宿主返回的二进制通常带 .length 且不是字符串/数组
-    return (v instanceof Uint8Array) || (v && typeof v.byteLength === 'number' && typeof v.length === 'number');
+    // 宿主返回的二进制：Uint8Array / 带 byteLength；LX 手机版经 JSON 桥后是 {type:'Buffer',data:[...]}
+    return (v instanceof Uint8Array) ||
+      (v && typeof v.byteLength === 'number' && typeof v.length === 'number') ||
+      (v && v.type === 'Buffer' && Array.isArray(v.data));
   },
 
   from(input, encoding) {
@@ -109,9 +111,9 @@ const Buf = {
   },
 
   toString(input, encoding) {
+    if (typeof input === 'string') return input;
     if (HAS_NATIVE_BUFFER && Buffer.isBuffer(input)) return input.toString(encoding || 'utf8');
     if (LXB && typeof LXB.bufToString === 'function') return LXB.bufToString(input, encoding || 'utf8');
-    if (typeof input === 'string') return input;
     const u8 = input instanceof Uint8Array ? input : new Uint8Array(input || []);
     if ((encoding || 'utf8') === 'latin1' || encoding === 'binary') {
       let s = '';
@@ -125,6 +127,8 @@ const Buf = {
   byteAt(v, i) {
     if (!v) return -1;
     if (typeof v === 'string') return v.charCodeAt(i);
+    if (v.type === 'Buffer' && Array.isArray(v.data)) return v.data[i];
+    if (Array.isArray(v)) return v[i];
     if (v instanceof Uint8Array) return v[i];
     if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength)[i];
     if (v instanceof ArrayBuffer) return new Uint8Array(v)[i];
@@ -134,10 +138,23 @@ const Buf = {
   sizeOf(v) {
     if (!v) return 0;
     if (typeof v === 'string') return v.length;
+    if (v.type === 'Buffer' && Array.isArray(v.data)) return v.data.length;
+    if (Array.isArray(v)) return v.length;
     if (typeof v.length === 'number') return v.length;
     if (typeof v.byteLength === 'number') return v.byteLength;
     return 0;
   },
+};
+
+/** 把各种宿主二进制形态统一成 Uint8Array；字符串/未知对象返回 null */
+const toBytes = (v) => {
+  if (!v || typeof v === 'string') return null;
+  if (v instanceof Uint8Array) return v;
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (v.type === 'Buffer' && Array.isArray(v.data)) return new Uint8Array(v.data);
+  if (Array.isArray(v)) return new Uint8Array(v);
+  return null;
 };
 
 // ---------------- HTTP ----------------
@@ -152,23 +169,31 @@ const Buf = {
  */
 const http = (url, options = {}) =>
   new Promise((resolve, reject) => {
+    const reqOpts = {
+      method: options.method || 'GET',
+      headers: options.headers || {},
+      body: options.body,
+      form: options.form,
+      timeout: options.timeout || 9000,
+    };
+    // 关键（1.0.12）：LX Music 手机版（QuickJS 沙箱）只有传 binary:true 才会把响应体当二进制；
+    // 桌面版忽略这个参数（它始终给 resp.raw）。不传的话手机版会 UTF-8 解码成字符串，
+    // 二进制头被破坏 → 所有 FLAC/魔数校验失败 → 手机端只有不走校验的网易 128k/320k 能播。
+    if (options.raw) reqOpts.binary = true;
     request(
       url,
-      {
-        method: options.method || 'GET',
-        headers: options.headers || {},
-        body: options.body,
-        form: options.form,
-        timeout: options.timeout || 9000,
-      },
+      reqOpts,
       (err, resp, body) => {
         if (err) return reject(err);
         const code = resp && resp.statusCode;
         if (code >= 400) return reject(new Error('HTTP ' + code));
         if (options.raw) {
-          // 优先 resp.raw（真实沙箱）；兜底 body（某些宿主在第三个参数给 Buffer）
-          const raw = resp && resp.raw;
-          resolve(raw != null ? raw : body);
+          // 桌面/Sollin：resp.raw 或 resp.responseBody；LX 手机版：binary:true 后的 resp.body
+          // （经 JSON 桥会变成 {type:'Buffer',data:[...]}，toBytes 统一成 Uint8Array）
+          const raw = resp && (resp.raw || resp.responseBody);
+          const picked = raw != null ? raw : (resp && resp.body && typeof resp.body !== 'string' ? resp.body : body);
+          const bytes = toBytes(picked);
+          resolve(bytes != null ? bytes : picked);
         } else {
           resolve(body);
         }
@@ -307,7 +332,17 @@ const getFlacSpec = async (url) => {
       timeout: 8000,
       raw: true,
     });
-    spec = parseFlacSpec(head);
+    if (typeof head === 'string') {
+      // 宿主不给原始字节（没执行 binary:true、没有 raw/responseBody）时，response 是被
+      // UTF-8 解码破坏的文本，从里面读 STREAMINFO 只能得到随机位深 —— 不能当真。
+      // 只认 fLaC 魔数并标 trusted，交给 matchesQuality 按线路信任（网易 hires / 咪咕 flac_24bit
+      // 这两条 24bit 路由本身就是按 24bit 档请求的，不会拿 16bit 冒充）。
+      if (head.slice(0, 4) === 'fLaC') {
+        spec = { trusted: true, sampleRate: 0, channels: 0, bitsPerSample: 0 };
+      }
+    } else {
+      spec = parseFlacSpec(head);
+    }
   } catch {}
   if (specCache.size > 300) specCache.clear();
   specCache.set(url, spec);
@@ -324,6 +359,7 @@ const getFlacSpec = async (url) => {
  */
 const matchesQuality = (spec, quality) => {
   if (!spec) return false;               // 不是未加密 FLAC
+  if (spec.trusted) return quality === 'flac' || quality === 'flac24bit';
   // 24bit 档只要求位深 >= 24（q10=44.1k/24bit、q14=192k/24bit 都算真 24bit）
   if (quality === 'flac24bit') return spec.bitsPerSample >= 24;
   // 无损档任何未加密 FLAC 都算（16bit/24bit 都行）
@@ -685,26 +721,31 @@ const isPlayableAudio = (url) =>
   new Promise((resolve) => {
     request(
       url,
-      { method: 'GET', headers: { Range: 'bytes=0-8191' }, timeout: 8000 },
+      { method: 'GET', headers: { Range: 'bytes=0-8191' }, timeout: 8000, binary: true },
       (err, resp, body) => {
         if (err || !resp) return resolve(false);
+        if (resp.statusCode >= 400) return resolve(false);
 
-        // 候选：resp.raw 才是真实沙箱里的原始字节；其它形态作兜底
-        // （body 是 raw.toString() 被 UTF-8 破坏后的，不能用来判二进制魔数）
+        // 候选：桌面/Sollin 的 resp.raw、某些宿主的 responseBody、LX 手机版 binary:true 后的
+        // resp.body（经 JSON 桥变成 {type:'Buffer',data:[...]}）
         const cands = [resp.raw, resp.responseBody, resp.body, body];
         for (const c of cands) {
           if (!c) continue;
-          const size = Buf.sizeOf(c);
-          if (size < 4) continue;
-
-          // 字符串形态（宿主把二进制按 latin1 编码成字符串）
+          // 字符串形态 = 宿主没给二进制（binary 选项没生效）：不能判魔数，
+          // 只要不是 HTML 错误页、有内容就放行，避免手机端所有平台被误杀
           if (typeof c === 'string') {
             if (/^\s*(<html|<!DOCTYPE)/i.test(c.slice(0, 200))) return resolve(false);
+            if (c.length >= 4) return resolve(true);
+            continue;
           }
-
-          if (MAGIC_OK(c)) return resolve(true);
-          // 有内容但不是音频魔数 —— 酷我 flac 的加密封装就是这样
-          return resolve(false);
+          const bytes = toBytes(c);
+          if (bytes) {
+            if (bytes.length < 4) continue;
+            if (MAGIC_OK(bytes)) return resolve(true);
+            // 有内容但不是音频魔数 —— 这类地址不可播
+            return resolve(false);
+          }
+          if (Buf.sizeOf(c) >= 4) return resolve(true);
         }
 
         return resolve(false);
@@ -1260,7 +1301,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.11';
+const CURRENT_VERSION = '1.0.12';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

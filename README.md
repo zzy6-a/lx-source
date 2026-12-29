@@ -63,6 +63,20 @@ LX 协议限制：脚本无权替换自己，必须由你点那一下。
 网易 128k 450ms / 320k 406ms / 无损 451ms / 24bit 429ms；酷我 128k 489ms / 320k 352ms / 无损 393ms；
 酷狗 ~950ms；咪咕 128k 1490ms / 320k 1205ms / 无损 1428ms / 24bit 1445ms。
 
+## 手机端（1.0.12 修复）
+
+LX Music 手机版的脚本沙箱是 QuickJS，`lx.request` 只有显式传 `binary: true` 才会把响应体按二进制交给脚本
+（否则会 UTF-8 解码成字符串）；并且它的响应对象没有桌面版的 `resp.raw`，`binary:true` 的 `Buffer`
+经 JSON 桥后会变成 `{ type: 'Buffer', data: [...] }`。
+
+1.0.11 及以前所有校验请求都没传 `binary:true`，手机端读到的是被破坏的字节 → FLAC 位深/魔数校验全失败，
+只有不做校验的网易 128k/320k 能播。1.0.12 起：
+
+- `http(..., { raw: true })` 与 `isPlayableAudio` 都带 `binary: true`；
+- 兼容 `{type:'Buffer',data:[...]}` / `Uint8Array` / `ArrayBuffer` / 普通数组等二进制形态；
+- 宿主完全不给原始字节时，`isPlayableAudio` 只要不是 HTML 错误页就放行，FLAC 只认 `fLaC` 魔数并按线路信任
+  （网易 `hires` / 咪咕 `flac_24bit` 路由本身就是 24bit 档）。
+
 ## 常见问题
 
 **导入后检测页全红 / 播放失败？**
