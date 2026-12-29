@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "notes": "1.1.0 汇总：线路换新（网易 dm.jfjt.cc、QQ fish 同源、酷狗/咪咕 星海+kxwa、酷我 2000kflac 真无损、咪咕 CDN 路径改写 flac_24bit 真 24bit、搜索反查缓存/酷我 kt 参数降延迟）；撤掉 QQ 24bit 声明；手机端（LX Music QuickJS + Sollin WebView 沙箱）探测容错：识别 mediaResponse/空 body/HTTP 500，拿不到字节按线路信任，hires 档映射最高档。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.1.0/xiaoma-music.js"
+  "version": "1.1.1",
+  "notes": "手机端剩余两平台修复：①酷狗 320k/FLAC 在 Sollin 手机版上星海/kxwa 偶发拿不到地址 → 新增 cyapi（按 hash 直链）与星海备用线 zrcdy，并在全失败时用歌名+歌手换源酷我；②咪咕把 Sollin 传的 copyrightId（如 6005662LKXJ / 60054701964）当 songmid 导致“需要数字 songmid” → mg 改为按 7~10 位数字才认作 id，否则用歌名+歌手重搜咪咕歌曲 id。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.1.1/xiaoma-music.js"
 }

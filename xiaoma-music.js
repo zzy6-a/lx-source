@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.1.0
+ * @version 1.1.1
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -880,6 +880,30 @@ const kgDirect = async (hash) => {
   return httpsify(u);
 };
 
+// 备用酷狗线路（2026-12-30 实测 cyapi 按 hash 能出直链；zrcdy 是星海备用域名，会 429）
+const KG_CYAPI_KEY = '1ffdf5733f5d538760e63d7e46ba17438d9f7b9dfc18c51be1109386fd74c3a1';
+const kgCyapi = async (hash) => {
+  const data = await getJson(
+    'https://cyapi.top/API/kugou_music.php?apikey=' + KG_CYAPI_KEY + '&id=' + encodeURIComponent(hash),
+    { timeout: 8000 },
+  );
+  const u = data && ((data.data && data.data.url) || data.url);
+  if (!u) throw new Error('酷狗(cyapi): ' + ((data && (data.msg || data.message)) || '无地址'));
+  return httpsify(u);
+};
+
+const kgZrcdy = async (hash, quality) => {
+  const data = await getJson(
+    'https://zrcdy.dpdns.org/lx/api/api.php?source=kg&songmid=' + encodeURIComponent(hash) +
+      '&quality=' + encodeURIComponent(quality),
+    { timeout: 8000 },
+  );
+  if (!data || data.code !== 200 || !data.url) {
+    throw new Error('酷狗(星海备): ' + ((data && data.msg) || '无地址'));
+  }
+  return httpsify(data.url);
+};
+
 const kgMusicUrl = async (musicInfo, quality) => {
   const extra = musicInfo.extra || {};
   // 酷狗的播放地址必须用 hash，songmid 只是数字 id
@@ -891,20 +915,38 @@ const kgMusicUrl = async (musicInfo, quality) => {
     ? String(extra.hashflac || base).trim()
     : (quality === '320k' ? String(extra.hash320 || base).trim() : base);
 
+  // 换源兜底：Sollin 手机版上 zddyr/kxwa 对酷狗高码率偶发拿不到地址时，
+  // 用歌名+歌手去酷我搜索换一条同曲的真 FLAC（酷我 2000kflac 返回真 fLaC）
+  const viaKuwo = async (q) => {
+    if (!musicInfo.name) throw new Error('酷狗: 缺少歌名，无法换源');
+    const found = await searchKW({ name: musicInfo.name, singer: musicInfo.singer });
+    return kwFetchUrl(found.songmid, q);
+  };
+
   if (quality === 'flac' || quality === 'flac24bit') {
     // 星海/kxwa 的 flac 档有时拿不到真 FLAC（返回 128k/320k MP3），
     // 用 checkQualityUrl 卡死规格，拿不到就抛错让软件降级。
-    return raceChecked(
-      [() => kgZddyr(hash, 'flac'), () => kgKxwa(hash, 'flac')],
-      (url) => checkQualityUrl(url, 'flac'),
-    );
+    try {
+      return await raceChecked(
+        [() => kgZddyr(hash, 'flac'), () => kgKxwa(hash, 'flac'), () => kgCyapi(hash), () => kgZrcdy(hash, 'flac')],
+        (url) => checkQualityUrl(url, 'flac'),
+      );
+    } catch {
+      return raceChecked([() => viaKuwo('flac')], (url) => checkQualityUrl(url, 'flac'));
+    }
   }
 
   const q = quality === '128k' ? '128k' : '320k';
-  const lines = [() => kgZddyr(hash, q), () => kgKxwa(hash, q)];
+  const lines = [() => kgZddyr(hash, q), () => kgKxwa(hash, q), () => kgCyapi(hash), () => kgZrcdy(hash, q)];
   // 128k 档再挂一条酷狗官方直连兜底
   if (q === '128k') lines.push(() => kgDirect(hash));
-  return raceChecked(lines, isPlayableAudio);
+  try {
+    return await raceChecked(lines, isPlayableAudio);
+  } catch (e) {
+    try {
+      return await raceChecked([() => viaKuwo(q)], isPlayableAudio);
+    } catch { throw e; }
+  }
 };
 
 // ---------------- 咪咕 ----------------
@@ -1187,7 +1229,14 @@ const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
  * 已经有 songmid 的直接返回，不动。
  */
 const resolveSong = async (key, mi) => {
-  const hasId = mi.songmid || mi.id;
+  let hasId = !!(mi.songmid || mi.id);
+  if (key === 'mg') {
+    const raw = String(mi.songmid || mi.id || '').replace(/^mg_?/i, '').trim();
+    // Sollin 把咪咕的 copyrightId 当 songmid 传（如 6005662LKXJ / 60054701964，11 位或含字母），
+    // zddyr 要的是咪咕歌曲 id（7~10 位数字，如 1115102035、1139591610）→ 这种就按歌名重搜。
+    hasId = /^\d{7,10}$/.test(raw);
+    if (!hasId && !mi.name) hasId = /^\d+$/.test(raw); // 没有歌名时退回数字 id 硬试
+  }
   if (hasId) return mi;
   if (!mi.name) throw new Error('缺少 songmid，也没有歌名可供搜索');
 
@@ -1331,7 +1380,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.1.0';
+const CURRENT_VERSION = '1.1.1';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

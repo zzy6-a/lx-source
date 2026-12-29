@@ -143,6 +143,10 @@ Sollin 手机版是 Flutter + WebView 跑 LX 脚本（`package:flutter_sollin/sr
   同一文件 id 直接出 48kHz/24bit 真 FLAC（星澜 StellarWave 的做法，实测可用）。
   改写要**去掉原 query** 并把中文路径 `encodeURI`，带着原 query 改路径会 404；
   改写失败再用 fish 的「换源到酷我」兜底：歌名+歌手 → 酷我搜索 → 2000kflac
+- 1.1.1：Sollin 手机版传的咪咕 songmid 是 copyrightId（`6005662LKXJ` / `60054701964` 这种，含字母或 11 位），
+  `mg` 只认 7~10 位纯数字的咪咕歌曲 id，其他一律按歌名+歌手重搜咪咕搜索接口
+- 1.1.1：酷狗 320k/FLAC 增加了 cyapi（`cyapi.top/API/kugou_music.php`）与星海备用 `zrcdy.dpdns.org` 两条线，
+  全失败时按歌名+歌手换源酷我（Sollin 手机版上 zddyr/kxwa 偶发「无地址」时仍能出地址）
 - `flac24bit` 档只在脚本声明了它的平台（QQ / 网易云）被请求时才会走；酷我/酷狗的
   24bit 请求不会被检测页测到，因为它们只声明到 flac
 
