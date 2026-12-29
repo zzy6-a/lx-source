@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.0.12
+ * @version 1.0.13
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -185,6 +185,9 @@ const http = (url, options = {}) =>
       reqOpts,
       (err, resp, body) => {
         if (err) return reject(err);
+        // Sollin 手机版：音频 URL 的 lx.request 回 mediaResponse + url、没有 body（可能也不带 statusCode）。
+        // 直接当"无正文"返回，让调用方按线路信任（否则这里会因 HTTP 500/空 body 误杀）。
+        if (resp && resp.mediaResponse === true) return resolve(undefined);
         const code = resp && resp.statusCode;
         if (code >= 400) return reject(new Error('HTTP ' + code));
         if (options.raw) {
@@ -323,6 +326,7 @@ const parseFlacSpec = (head) => {
 const specCache = new Map(); // url -> spec|null，避免同一 URL 重复拉头部
 
 /** 拉 URL 头部并解析真实 FLAC 规格（带短期缓存） */
+const TRUSTED_SPEC = { trusted: true, sampleRate: 0, channels: 0, bitsPerSample: 0 };
 const getFlacSpec = async (url) => {
   if (specCache.has(url)) return specCache.get(url);
   let spec = null;
@@ -332,14 +336,16 @@ const getFlacSpec = async (url) => {
       timeout: 8000,
       raw: true,
     });
-    if (typeof head === 'string') {
+    if (head == null || Buf.sizeOf(head) < 16) {
+      // Sollin 手机版（Flutter WebView 沙箱）对音频 URL 的请求会走 mediaResponse / 空 body，
+      // 拿不到字节 → 无法校验，按线路信任（各路线本身按对应档位请求）
+      spec = TRUSTED_SPEC;
+    } else if (typeof head === 'string') {
       // 宿主不给原始字节（没执行 binary:true、没有 raw/responseBody）时，response 是被
       // UTF-8 解码破坏的文本，从里面读 STREAMINFO 只能得到随机位深 —— 不能当真。
       // 只认 fLaC 魔数并标 trusted，交给 matchesQuality 按线路信任（网易 hires / 咪咕 flac_24bit
       // 这两条 24bit 路由本身就是按 24bit 档请求的，不会拿 16bit 冒充）。
-      if (head.slice(0, 4) === 'fLaC') {
-        spec = { trusted: true, sampleRate: 0, channels: 0, bitsPerSample: 0 };
-      }
+      if (head.slice(0, 4) === 'fLaC') spec = TRUSTED_SPEC;
     } else {
       spec = parseFlacSpec(head);
     }
@@ -512,7 +518,11 @@ const qqMusicUrl = async (musicInfo, quality) => {
     });
     // 直接用原始字节做魔数判定，不做 String() 转换（会破坏二进制）
     const size = Buf.sizeOf(head);
-    if (size < 2048) throw new Error('返回的地址无内容');
+    if (size < 2048) {
+      // Sollin 手机版对音频 URL 的 lx.request 只回 mediaResponse（无 body）→ 无法读字节，
+      // 不再当作失败（否则手机端所有走校验的线路全挂），按线路信任放行
+      return url;
+    }
     if (typeof head === 'string' && /^\s*(<html|<!DOCTYPE)/i.test(head.slice(0, 200))) {
       throw new Error('返回网页而非音频');
     }
@@ -521,7 +531,9 @@ const qqMusicUrl = async (musicInfo, quality) => {
     }
     // 无损档要求真实规格匹配；不匹配就抛错，让软件降级并如实显示标签
     if (flacOnly) {
-      const spec = parseFlacSpec(head);
+      const spec = typeof head === 'string'
+        ? (head.slice(0, 4) === 'fLaC' ? TRUSTED_SPEC : null)
+        : parseFlacSpec(head);
       const wantQ = want || (q === 'flac24bit' || q === 14 || q === 10 ? 'flac24bit' : 'flac');
       if (!matchesQuality(spec, wantQ)) {
         throw new Error('该曲目无' + (wantQ === 'flac24bit' ? '真24bit' : '真无损') + '资源 (q' + q + ')');
@@ -724,6 +736,8 @@ const isPlayableAudio = (url) =>
       { method: 'GET', headers: { Range: 'bytes=0-8191' }, timeout: 8000, binary: true },
       (err, resp, body) => {
         if (err || !resp) return resolve(false);
+        // Sollin 手机版：音频 URL 的响应是 mediaResponse / 只回 url，没有 body
+        if (resp.mediaResponse === true) return resolve(true);
         if (resp.statusCode >= 400) return resolve(false);
 
         // 候选：桌面/Sollin 的 resp.raw、某些宿主的 responseBody、LX 手机版 binary:true 后的
@@ -748,6 +762,8 @@ const isPlayableAudio = (url) =>
           if (Buf.sizeOf(c) >= 4) return resolve(true);
         }
 
+        // 没有 body 但宿主给了 url：Sollin 手机版形态，视为可播
+        if (typeof resp.url === 'string' && resp.url) return resolve(true);
         return resolve(false);
       },
     );
@@ -1200,6 +1216,10 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
   if (!fn) return Promise.reject(new Error('不支持音源: ' + source));
 
   const mi = info.musicInfo || {};
+  // Sollin 新版检测有 5 档：128K/320K/FLAC/FLAC 24bit/Hi-Res（hires）。
+  // 把 hires 映射到各平台最高档，避免未知 quality 掉进 320k 默认分支。
+  let q = String(info.type || '');
+  if (q === 'hires') q = (key === 'kw' || key === 'kg') ? 'flac' : 'flac24bit';
 
   // 缓存键：有 ID 就用 ID；没有就用歌名+歌手（搜索反查的结果也按这个缓存）
   const idPart = String(mi.songmid || mi.id || '');
@@ -1207,13 +1227,13 @@ on(EVENT_NAMES.request, ({ source, action, info }) => {
   const cacheKey = [
     key,
     idPart || namePart,
-    String(info.type || ''),
+    q,
     String((mi.extra && mi.extra.hash) || ''),
   ].join('|');
 
   return withCache(cacheKey, async () => {
     const resolved = await resolveSong(key, mi);
-    return fn(resolved, info.type);
+    return fn(resolved, q);
   });
 });
 
@@ -1301,7 +1321,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.0.12';
+const CURRENT_VERSION = '1.0.13';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

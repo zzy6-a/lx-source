@@ -89,6 +89,22 @@ LX Music 手机版的脚本沙箱是 QuickJS，`lx.request` 只有显式传 `bin
 **某个平台突然全挂了？**
 多半是上游接口或号池被风控，不一定是脚本坏了。开 Issue 报一下平台和时间，我确认后会发新版，URL 导入的用户会收到一键更新提示。
 
+## Sollin 手机版兼容（1.0.13）
+
+Sollin 手机版是 Flutter + WebView 跑 LX 脚本（`package:flutter_sollin/src/source/lx_script_executor.dart`），
+它的 `lx.request` 与官方 LX 不同：
+
+- 对音频 CDN URL 的请求（Range 探测/字节检查）会直接返回 `{ mediaResponse: true, url }`，**没有 body / 没有字节**；
+- 新版检测固定测 5 档：`128k / 320k / flac / flac24bit / hires`（Hi-Res）。
+
+1.0.13 的处理：
+
+- `hires` 映射为平台最高档（QQ/网易/咪咕 → flac24bit，酷我/酷狗 → flac）；
+- 拿不到正文（空 head / `mediaResponse`）时不再判「返回的地址无内容」，按线路信任放行（桌面端仍按真实字节做 FLAC 位深校验）；
+- `getFlacSpec` / `isPlayableAudio` / `tryLine` 都识别 `mediaResponse`。
+
+这样手机检测 5 平台 × 5 档（25 项）不再被校验误杀。
+
 好用的话点个 ⭐ Star，是我继续维护下去的动力。
 
 ## 反馈

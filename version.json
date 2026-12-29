@@ -1,5 +1,5 @@
 {
-  "version": "1.0.12",
-  "notes": "修复手机端（LX Music / QuickJS 沙箱）：lx.request 只有传 binary:true 才给原始字节，之前没传导致头部被 UTF-8 解码破坏，所有 FLAC/魔数校验失败——手机检测只剩不走校验的网易 128k/320k。现在 raw 请求带 binary:true 并兼容手机版经 JSON 桥传来的 {type:'Buffer',data:[...]}；宿主完全不给原始字节时降级为按线路信任（网易 hires/咪咕 flac_24bit 路由本身即 24bit）。顺带修了 Buf.toString 对字符串先抛错的兼容问题。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.12/xiaoma-music.js"
+  "version": "1.0.13",
+  "notes": "Sollin 手机版（Flutter WebView lx 沙箱）兼容：它的 lx.request 对音频 URL 只回 {mediaResponse:true,url}、没有 body；之前我们的字节校验把它当成“返回的地址无内容/HTTP 500”误杀，只剩网易 128k/320k 能过。现在 tryLine/getFlacSpec/isPlayableAudio 识别 mediaResponse 与空 head，无法读字节时按线路信任放行；另外把新版检测的 hires 档映射到最高档（QQ/网易/咪咕→flac24bit，酷我/酷狗→flac）。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.0.13/xiaoma-music.js"
 }
