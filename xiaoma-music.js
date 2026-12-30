@@ -1,7 +1,7 @@
 /**
  * @name 小马music
  * @description QQ / 网易云 / 酷我 / 酷狗 / 咪咕 五平台，四档音质含 24bit 母带
- * @version 1.1.1
+ * @version 1.1.2
  * @author 小马
  * @homepage https://github.com/zzy6-a/lx-source
  *
@@ -271,7 +271,7 @@ const race = (tasks) => {
   if (!tasks.length) return Promise.reject(new Error('无可用的线路'));
   return new Promise((resolve, reject) => {
     let pending = tasks.length;
-    let lastErr = null;
+    const errs = [];
     let settled = false;
     for (const task of tasks) {
       Promise.resolve()
@@ -286,10 +286,10 @@ const race = (tasks) => {
           }
         })
         .catch((err) => {
-          lastErr = err;
+          errs.push(String((err && err.message) || err).slice(0, 80));
           if (--pending === 0 && !settled) {
             settled = true;
-            reject(lastErr || new Error('全部线路失败'));
+            reject(new Error(errs.join(' | ') || '全部线路失败'));
           }
         });
     }
@@ -385,7 +385,7 @@ const raceChecked = (tasks, check) => {
   if (!tasks.length) return Promise.reject(new Error('无可用的线路'));
   return new Promise((resolve, reject) => {
     let pending = tasks.length;
-    let lastErr = null;
+    const errs = [];
     let settled = false;
     for (const task of tasks) {
       Promise.resolve()
@@ -398,10 +398,10 @@ const raceChecked = (tasks, check) => {
           resolve(url);
         })
         .catch((err) => {
-          lastErr = err;
+          errs.push(String((err && err.message) || err).slice(0, 80));
           if (--pending === 0 && !settled) {
             settled = true;
-            reject(lastErr || new Error('全部线路失败'));
+            reject(new Error(errs.join(' | ') || '全部线路失败'));
           }
         });
     }
@@ -1380,7 +1380,7 @@ const UPDATE_MANIFEST = 'https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@main/versi
  *   2. 上传新脚本，让 version.json 里的 version 指向它
  * 用户端下次启动就会收到更新提示，点「一键更新并替换」完成升级。
  */
-const CURRENT_VERSION = '1.1.1';
+const CURRENT_VERSION = '1.1.2';
 
 /** 语义化比较：返回 true 表示 remote 比 local 新 */
 const isNewer = (remote, local) => {

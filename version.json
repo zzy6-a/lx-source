@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
-  "notes": "手机端剩余两平台修复：①酷狗 320k/FLAC 在 Sollin 手机版上星海/kxwa 偶发拿不到地址 → 新增 cyapi（按 hash 直链）与星海备用线 zrcdy，并在全失败时用歌名+歌手换源酷我；②咪咕把 Sollin 传的 copyrightId（如 6005662LKXJ / 60054701964）当 songmid 导致“需要数字 songmid” → mg 改为按 7~10 位数字才认作 id，否则用歌名+歌手重搜咪咕歌曲 id。",
-  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.1.1/xiaoma-music.js"
+  "version": "1.1.2",
+  "notes": "错误信息升级：race / raceChecked 不再只报最后一条线路的错，而是汇总所有线路的报错（例如「酷狗(星海): fetch failed | 酷狗(kxwa): 无地址 | 酷狗(cyapi): …」），便于定位；其余逻辑不变（1.1.1 的酷狗 cyapi/星海备/酷我换源兜底、咪咕 copyrightId 重搜都在）。",
+  "url": "https://cdn.jsdelivr.net/gh/zzy6-a/lx-source@v1.1.2/xiaoma-music.js"
 }
